@@ -182,7 +182,7 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
     }
 
     const lessonTypeConfig: Record<string, { icon: React.ReactNode; label: string; gradient: string }> = {
-        video: { icon: <Video size={16} />, label: 'Video Lecture', gradient: 'rgba(37,99,235,0.1), rgba(37,99,235,0.03)' },
+        video: { icon: <Video size={16} />, label: 'Video Lecture', gradient: 'rgba(109, 92, 232,0.1), rgba(109, 92, 232,0.03)' },
         pdf: { icon: <FileText size={16} />, label: 'PDF Resource', gradient: 'rgba(245,158,11,0.1), rgba(245,158,11,0.03)' },
         quiz: { icon: <HelpCircle size={16} />, label: 'Interactive Quiz', gradient: 'rgba(16,185,129,0.1), rgba(16,185,129,0.03)' },
     };
@@ -273,7 +273,7 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
                                 <div style={{
                                     display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                                     padding: 'var(--space-3) var(--space-4)',
-                                    background: 'rgba(37,99,235,0.08)',
+                                    background: 'rgba(109, 92, 232,0.08)',
                                     borderBottom: '1px solid var(--border-primary)',
                                 }}>
                                     <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontWeight: 600, fontSize: 'var(--fs-sm)' }}>
@@ -298,7 +298,7 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
                                     <div style={{
                                         width: '72px', height: '72px', borderRadius: '50%',
                                         background: 'var(--brand-accent)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                        margin: '0 auto var(--space-4)', boxShadow: '0 0 40px rgba(37,99,235,0.5)',
+                                        margin: '0 auto var(--space-4)', boxShadow: '0 0 40px rgba(109, 92, 232,0.5)',
                                     }}>
                                         <Play size={32} fill="white" color="white" />
                                     </div>

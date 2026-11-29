@@ -102,7 +102,7 @@
 
 .section-card.selected {
     border-color: var(--brand-accent);
-    background: rgba(37, 99, 235, 0.07);
+    background: rgba(109, 92, 232, 0.07);
     box-shadow: 0 0 0 1px var(--brand-accent);
 }
 

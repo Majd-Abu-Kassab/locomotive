@@ -67,7 +67,7 @@
 
 .search-input:focus {
     border-color: var(--border-focus);
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    box-shadow: 0 0 0 3px rgba(109, 92, 232, 0.1);
 }
 
 .search-input::placeholder {
@@ -128,7 +128,7 @@
 
 .search-result-tag {
     padding: 2px 8px;
-    background: rgba(37, 99, 235, 0.15);
+    background: rgba(109, 92, 232, 0.15);
     color: var(--brand-accent-light);
     border-radius: var(--radius-full);
     font-size: var(--fs-xs);
@@ -184,6 +184,13 @@
     top: calc(100% + 8px);
     right: 0;
     width: 320px;
+    max-width: calc(100vw - 24px);
+    /* About four notifications tall; the rest scroll (see .notification-list). */
+    max-height: min(420px, calc(100vh - 96px));
+    max-height: min(420px, calc(100dvh - 96px));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
     border-radius: var(--radius-lg);
@@ -192,7 +199,19 @@
     z-index: 100;
 }
 
+.notification-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain; /* scrolling the list doesn't scroll the page behind */
+}
+
+.notification-list .notification-item:last-child {
+    border-bottom: 0;
+}
+
 .notification-header {
+    flex: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -202,7 +221,7 @@
 }
 
 .notification-item {
-    padding: var(--space-4);
+    padding: var(--space-3) var(--space-4);
     border-bottom: 1px solid var(--border-secondary);
     cursor: pointer;
     transition: background var(--transition-fast);
@@ -347,8 +366,14 @@
         left: var(--space-3);
     }
     
+    /* Phones: under the top bar, a margin from each edge, never off-screen. */
     .notification-dropdown {
-        right: -60px;
-        width: 300px;
+        position: fixed;
+        top: calc(var(--topbar-height) + 8px);
+        left: 12px;
+        right: 12px;
+        width: auto;
+        max-width: none;
+        max-height: min(420px, calc(100dvh - var(--topbar-height) - 24px));
     }
 }

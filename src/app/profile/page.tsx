@@ -262,7 +262,7 @@ export default function ProfilePage() {
                                             style={{
                                                 display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
                                                 padding: 'var(--space-2) var(--space-3)',
-                                                background: active ? 'rgba(37,99,235,0.12)' : 'var(--bg-glass)',
+                                                background: active ? 'rgba(109, 92, 232,0.12)' : 'var(--bg-glass)',
                                                 border: `1px solid ${active ? 'var(--brand-accent)' : 'var(--border-primary)'}`,
                                                 borderRadius: 'var(--radius-md)',
                                                 color: active ? 'var(--brand-accent-light)' : 'var(--text-secondary)',

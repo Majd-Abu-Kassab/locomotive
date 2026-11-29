@@ -39,7 +39,7 @@
 
 .ct-mode-card.active {
     border-color: var(--brand-accent);
-    background: rgba(37, 99, 235, 0.08);
+    background: rgba(109, 92, 232, 0.08);
     box-shadow: var(--shadow-glow);
 }
 
@@ -211,7 +211,7 @@
 }
 
 .ct-topic-chip.active {
-    background: rgba(37, 99, 235, 0.12);
+    background: rgba(109, 92, 232, 0.12);
     border-color: var(--brand-accent);
     color: var(--text-primary);
 }
@@ -250,7 +250,7 @@
 
 .ct-pool-btn.active {
     border-color: var(--brand-accent);
-    background: rgba(37, 99, 235, 0.08);
+    background: rgba(109, 92, 232, 0.08);
 }
 
 /* Settings */

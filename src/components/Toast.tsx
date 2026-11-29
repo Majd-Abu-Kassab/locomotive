@@ -50,7 +50,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         success: 'rgba(16,185,129,0.15)',
         error: 'rgba(239,68,68,0.15)',
         warning: 'rgba(245,158,11,0.15)',
-        info: 'rgba(37,99,235,0.15)',
+        info: 'rgba(109, 92, 232,0.15)',
     };
 
     return (

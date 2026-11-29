@@ -2,7 +2,7 @@
 .mm-print {
     --text-primary: #0f172a;
     --text-secondary: #475569;
-    --text-accent: #1d4ed8;
+    --text-accent: #5847D6;
     min-height: 100vh;
     background: #ffffff;
     color: #0f172a;
@@ -44,7 +44,7 @@
 .mm-print-deck h2 {
     font-size: 18px;
     font-weight: 700;
-    border-bottom: 2px solid #1d4ed8;
+    border-bottom: 2px solid #5847D6;
     padding-bottom: 4px;
     margin-bottom: 8px;
 }

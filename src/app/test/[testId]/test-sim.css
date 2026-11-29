@@ -186,8 +186,8 @@
 
 .test-option.selected {
     border-color: var(--brand-accent);
-    background: rgba(37, 99, 235, 0.1);
-    box-shadow: 0 0 12px rgba(37, 99, 235, 0.15);
+    background: rgba(109, 92, 232, 0.1);
+    box-shadow: 0 0 12px rgba(109, 92, 232, 0.15);
 }
 
 .test-option-letter {
@@ -408,11 +408,11 @@ body:has(.mm-bubble) .test-results-page {
 
 .test-q-btn.current {
     border-color: var(--brand-accent);
-    box-shadow: 0 0 8px rgba(37, 99, 235, 0.3);
+    box-shadow: 0 0 8px rgba(109, 92, 232, 0.3);
 }
 
 .test-q-btn.answered {
-    background: rgba(37, 99, 235, 0.2);
+    background: rgba(109, 92, 232, 0.2);
     border-color: var(--brand-accent);
     color: var(--brand-accent-light);
 }
@@ -453,7 +453,7 @@ body:has(.mm-bubble) .test-results-page {
 }
 
 .legend-dot.answered {
-    background: rgba(37, 99, 235, 0.4);
+    background: rgba(109, 92, 232, 0.4);
 }
 
 .legend-dot.marked {
@@ -480,7 +480,7 @@ body:has(.mm-bubble) .test-results-page {
     align-items: center;
     justify-content: center;
     padding: var(--space-8);
-    background: radial-gradient(ellipse at 50% 30%, rgba(37, 99, 235, 0.1) 0%, transparent 60%), var(--bg-primary);
+    background: radial-gradient(ellipse at 50% 30%, rgba(109, 92, 232, 0.1) 0%, transparent 60%), var(--bg-primary);
 }
 
 .test-results-card {
@@ -499,19 +499,19 @@ body:has(.mm-bubble) .test-results-page {
     width: 180px;
     height: 180px;
     border-radius: 50%;
-    background: linear-gradient(135deg, rgba(37, 99, 235, 0.15), rgba(37, 99, 235, 0.05));
+    background: linear-gradient(135deg, rgba(109, 92, 232, 0.15), rgba(109, 92, 232, 0.05));
     border: 3px solid var(--brand-accent);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 0 40px rgba(37, 99, 235, 0.2);
+    box-shadow: 0 0 40px rgba(109, 92, 232, 0.2);
 }
 
 .score-number {
     font-size: var(--fs-4xl);
     font-weight: 800;
-    background: linear-gradient(135deg, #60a5fa, #a78bfa);
+    background: linear-gradient(135deg, #A99DFF, #a78bfa);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;

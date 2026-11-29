@@ -302,7 +302,7 @@ function UpgradeContent() {
                                                 className={`section-card ${selectedSection?.id === section.id ? 'selected' : ''} ${section.unlocked ? 'unlocked' : ''}`}
                                             >
                                                 <div className="section-icon-wrap" style={{
-                                                    background: section.unlocked ? 'rgba(16,185,129,0.15)' : 'rgba(37,99,235,0.1)',
+                                                    background: section.unlocked ? 'rgba(16,185,129,0.15)' : 'rgba(109, 92, 232,0.1)',
                                                     color: section.unlocked ? 'var(--color-success)' : 'var(--brand-accent-light)',
                                                 }}>
                                                     {section.unlocked ? <Unlock size={18} /> : <Lock size={18} />}

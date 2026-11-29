@@ -102,7 +102,7 @@ export async function middleware(request: NextRequest) {
     const publicRoutes = ['/login', '/register', '/forgot-password', '/reset-password', '/', '/auth/callback', '/faq', '/contact'];
     const isPublicRoute = publicRoutes.some(route =>
         pathname === route || pathname.startsWith('/auth/')
-    );
+    ) || pathname.startsWith('/embed/signin/'); // the login screen's own script, font and logo
 
     // If user is NOT logged in and trying to access protected route
     if (!user && !isPublicRoute) {

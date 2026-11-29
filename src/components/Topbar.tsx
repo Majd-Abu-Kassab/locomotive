@@ -252,13 +252,18 @@ export default function Topbar({ onMenuToggle }: TopbarProps) {
                                 <div style={{ padding: 'var(--space-4)', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: 'var(--fs-sm)' }}>
                                     No notifications
                                 </div>
-                            ) : notifications.map((n) => (
-                                <div key={n.id} className={`notification-item ${!n.is_read ? 'unread' : ''}`} onClick={() => handleNotificationClick(n)} style={{ cursor: n.link || !n.is_read ? 'pointer' : 'default' }}>
-                                    <div style={{ fontWeight: 600, fontSize: 'var(--fs-sm)', marginBottom: 2 }}>{n.title}</div>
-                                    <p>{n.message}</p>
-                                    <span className="notification-time">{new Date(n.created_at).toLocaleDateString()}</span>
+                            ) : (
+                                // The header stays put; the list scrolls inside the dropdown.
+                                <div className="notification-list">
+                                    {notifications.map((n) => (
+                                        <div key={n.id} className={`notification-item ${!n.is_read ? 'unread' : ''}`} onClick={() => handleNotificationClick(n)} style={{ cursor: n.link || !n.is_read ? 'pointer' : 'default' }}>
+                                            <div style={{ fontWeight: 600, fontSize: 'var(--fs-sm)', marginBottom: 2 }}>{n.title}</div>
+                                            <p>{n.message}</p>
+                                            <span className="notification-time">{new Date(n.created_at).toLocaleDateString()}</span>
+                                        </div>
+                                    ))}
                                 </div>
-                            ))}
+                            )}
                         </div>
                     )}
                 </div>

@@ -91,7 +91,7 @@ export default function DashboardPage() {
                 {/* Stats */}
                 <div className="grid grid-4 dash-stats">
                     <div className="stat-card">
-                        <div className="stat-icon" style={{ background: 'rgba(37, 99, 235, 0.15)', color: 'var(--brand-accent-light)' }}>
+                        <div className="stat-icon" style={{ background: 'rgba(109, 92, 232, 0.15)', color: 'var(--brand-accent-light)' }}>
                             <Target size={20} />
                         </div>
                         <div className="stat-value">
@@ -216,7 +216,7 @@ export default function DashboardPage() {
                         <Link href="/create-test" className="btn btn-ghost btn-sm">View All <ArrowRight size={14} /></Link>
                     </div>
                     <div className="grid" style={{ gridTemplateColumns: '1fr', gap: 'var(--space-4)' }}>
-                        <Link href="/create-test" className="practice-card" style={{ '--practice-color': '#2563EB' } as React.CSSProperties}>
+                        <Link href="/create-test" className="practice-card" style={{ '--practice-color': '#6D5CE8' } as React.CSSProperties}>
                             <div className="practice-icon">📝</div>
                             <h3>Custom Test</h3>
                             <p>Build your own test from any subject</p>

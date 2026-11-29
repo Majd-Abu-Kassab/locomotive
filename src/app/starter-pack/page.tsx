@@ -140,7 +140,7 @@ export default function StarterPackPage() {
     const progress = Math.round((completedCount / starterItems.length) * 100);
 
     const typeConfig: Record<string, { icon: React.ReactNode; color: string }> = {
-        info: { icon: <Brain size={18} />, color: '#2563EB' },
+        info: { icon: <Brain size={18} />, color: '#6D5CE8' },
         video: { icon: <Play size={18} />, color: '#8b5cf6' },
         pdf: { icon: <FileText size={18} />, color: '#f59e0b' },
         quiz: { icon: <Star size={18} />, color: '#10b981' },
@@ -158,7 +158,7 @@ export default function StarterPackPage() {
                 {/* Quick Stats */}
                 <div className="grid grid-3" style={{ marginBottom: 'var(--space-6)' }}>
                     <div className="stat-card">
-                        <div className="stat-icon" style={{ background: 'rgba(37,99,235,0.15)', color: 'var(--brand-accent-light)' }}>
+                        <div className="stat-icon" style={{ background: 'rgba(109, 92, 232,0.15)', color: 'var(--brand-accent-light)' }}>
                             <Target size={20} />
                         </div>
                         <div className="stat-value">{courses.length}</div>

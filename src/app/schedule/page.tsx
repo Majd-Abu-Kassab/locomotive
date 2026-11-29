@@ -171,7 +171,7 @@ export default function SchedulePage() {
                                         width: 28, height: 28,
                                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                                         borderRadius: '50%',
-                                        background: isToday ? 'rgba(37, 99, 235, 0.2)' : 'transparent',
+                                        background: isToday ? 'rgba(109, 92, 232, 0.2)' : 'transparent',
                                     }}>
                                         {day}
                                     </div>

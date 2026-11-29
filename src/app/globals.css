@@ -1,14 +1,17 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 
 :root {
-  /* Brand Colors */
-  --brand-primary: #011838;
-  --brand-primary-light: #0a2a52;
-  --brand-primary-lighter: #133d6b;
-  --brand-primary-dark: #000d20;
-  --brand-accent: #2563EB;
-  --brand-accent-light: #3b82f6;
-  --brand-accent-dark: #1d4ed8;
+  /* Brand Colors — the login screen's palette (the client's design):
+     navy #150C49, violet #6D5CE8, lilac #A99DFF, gold #FBBF24 */
+  --brand-primary: #150C49;
+  --brand-primary-light: #1F1462;
+  --brand-primary-lighter: #2A1D7A;
+  --brand-primary-dark: #0B052C;
+  --brand-accent: #6D5CE8;
+  --brand-accent-light: #A99DFF;
+  --brand-accent-dark: #5847D6;
+  --brand-accent-hover: #7C6CF0; /* filled buttons on hover: still readable with white text */
+  --brand-gold: #FBBF24;
 
   /* Semantic Colors */
   --color-success: #10b981;
@@ -31,36 +34,36 @@
   --gray-800: #1e293b;
   --gray-900: #0f172a;
 
-  /* Background */
-  --bg-primary: #020e1f;
-  --bg-secondary: #051a33;
-  --bg-card: rgba(5, 26, 51, 0.7);
-  --bg-card-hover: rgba(10, 42, 82, 0.6);
+  /* Background (dark theme, the default) — the login screen's dark colours */
+  --bg-primary: #0E0A26;
+  --bg-secondary: #161034;
+  --bg-card: rgba(22, 16, 52, 0.78);
+  --bg-card-hover: rgba(34, 27, 74, 0.7);
   --bg-glass: rgba(255, 255, 255, 0.03);
   --bg-glass-hover: rgba(255, 255, 255, 0.06);
   --bg-input: rgba(255, 255, 255, 0.05);
-  --bg-sidebar: #010d1e;
+  --bg-sidebar: #0B0722;
 
   /* Text */
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-tertiary: #64748b;
-  --text-accent: #60a5fa;
-  --text-inverse: #020e1f;
+  --text-primary: #ECE9F8;
+  --text-secondary: #A7A1C4;
+  --text-tertiary: #7D77A0;
+  --text-accent: #B3A8FF;
+  --text-inverse: #0E0A26;
 
   /* Borders */
   --border-primary: rgba(255, 255, 255, 0.08);
   --border-secondary: rgba(255, 255, 255, 0.04);
-  --border-accent: rgba(37, 99, 235, 0.3);
-  --border-focus: #2563EB;
+  --border-accent: rgba(109, 92, 232, 0.35);
+  --border-focus: #6D5CE8;
 
   /* Shadows */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
   --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
-  --shadow-glow: 0 0 20px rgba(37, 99, 235, 0.15);
-  --shadow-glow-lg: 0 0 40px rgba(37, 99, 235, 0.2);
+  --shadow-glow: 0 0 20px rgba(109, 92, 232, 0.15);
+  --shadow-glow-lg: 0 0 40px rgba(109, 92, 232, 0.2);
 
   /* Typography */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -108,44 +111,48 @@
   --topbar-height: 64px;
 
   /* Translucent bar backgrounds — overridden in the light theme */
-  --bg-topbar: rgba(2, 14, 31, 0.8);
-  --bg-test-bar: rgba(2, 14, 31, 0.95);
+  --bg-topbar: rgba(14, 10, 38, 0.8);
+  --bg-test-bar: rgba(14, 10, 38, 0.95);
 
   color-scheme: dark;
 }
 
 /* ═══════════════════════════════════════════════════════════
-   LIGHT THEME — soft off-white. Activated by data-theme="light"
-   on <html>. Only surface/text/border tokens flip; brand accents
-   (blue) stay the same and work on both.
+   LIGHT THEME — the login screen's light colours: white cards on a
+   soft lavender page, navy ink. Activated by data-theme="light" on
+   <html>. The violet accents are a shade deeper here so text and
+   icons in them stay readable on white.
    ═══════════════════════════════════════════════════════════ */
 :root[data-theme="light"] {
-  --bg-primary: #eef1f6;
+  --brand-accent-light: #7C6CF0;
+  --brand-accent-dark: #5847D6;
+
+  --bg-primary: #F5F3FB;
   --bg-secondary: #ffffff;
   --bg-card: #ffffff;
-  --bg-card-hover: #f1f5f9;
-  --bg-glass: rgba(15, 23, 42, 0.03);
-  --bg-glass-hover: rgba(15, 23, 42, 0.06);
-  --bg-input: #ffffff;
+  --bg-card-hover: #F7F5FD;
+  --bg-glass: rgba(27, 20, 64, 0.03);
+  --bg-glass-hover: rgba(27, 20, 64, 0.06);
+  --bg-input: #FBFAFE;
   --bg-sidebar: #ffffff;
 
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-tertiary: #94a3b8;
-  --text-accent: #2563eb;
+  --text-primary: #1B1440;
+  --text-secondary: #6B6589;
+  --text-tertiary: #9A94B2;
+  --text-accent: #5B4AD9;
   --text-inverse: #ffffff;
 
-  --border-primary: rgba(15, 23, 42, 0.10);
-  --border-secondary: rgba(15, 23, 42, 0.06);
-  --border-accent: rgba(37, 99, 235, 0.35);
-  --border-focus: #2563eb;
+  --border-primary: #E4DFF0;
+  --border-secondary: #EFEBF8;
+  --border-accent: rgba(109, 92, 232, 0.35);
+  --border-focus: #6D5CE8;
 
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.10);
-  --shadow-lg: 0 10px 15px -3px rgba(15, 23, 42, 0.12);
-  --shadow-xl: 0 20px 25px -5px rgba(15, 23, 42, 0.15);
-  --shadow-glow: 0 0 20px rgba(37, 99, 235, 0.12);
-  --shadow-glow-lg: 0 0 40px rgba(37, 99, 235, 0.15);
+  --shadow-sm: 0 1px 2px rgba(21, 12, 73, 0.06);
+  --shadow-md: 0 4px 6px -1px rgba(21, 12, 73, 0.10);
+  --shadow-lg: 0 10px 15px -3px rgba(21, 12, 73, 0.12);
+  --shadow-xl: 0 20px 25px -5px rgba(21, 12, 73, 0.15);
+  --shadow-glow: 0 0 20px rgba(109, 92, 232, 0.12);
+  --shadow-glow-lg: 0 0 40px rgba(109, 92, 232, 0.15);
 
   --bg-topbar: rgba(255, 255, 255, 0.82);
   --bg-test-bar: rgba(255, 255, 255, 0.92);
@@ -154,7 +161,7 @@
 }
 
 /* Gradient wordmarks use a white start colour that vanishes on light
-   surfaces — swap to a blue gradient in the light theme. */
+   surfaces — swap to a violet gradient in the light theme. */
 :root[data-theme="light"] .logo-text,
 :root[data-theme="light"] .auth-card .logo-section h1 {
   background: linear-gradient(135deg, var(--brand-accent-dark), var(--brand-accent-light));
@@ -240,12 +247,12 @@ a:hover {
 .btn-primary {
   background: var(--brand-accent);
   color: white;
-  box-shadow: 0 0 20px rgba(37, 99, 235, 0.3);
+  box-shadow: 0 0 20px rgba(109, 92, 232, 0.3);
 }
 
 .btn-primary:hover {
-  background: var(--brand-accent-light);
-  box-shadow: 0 0 30px rgba(37, 99, 235, 0.4);
+  background: var(--brand-accent-hover);
+  box-shadow: 0 0 30px rgba(109, 92, 232, 0.4);
   transform: translateY(-1px);
 }
 
@@ -348,7 +355,7 @@ a:hover {
 
 .input:focus {
   border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+  box-shadow: 0 0 0 3px rgba(109, 92, 232, 0.15);
 }
 
 .input::placeholder {
@@ -388,7 +395,7 @@ a:hover {
 }
 
 .badge-accent {
-  background: rgba(37, 99, 235, 0.15);
+  background: rgba(109, 92, 232, 0.15);
   color: var(--brand-accent-light);
 }
 
@@ -900,8 +907,8 @@ tr:hover td {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(ellipse at 20% 50%, rgba(37, 99, 235, 0.08) 0%, transparent 60%),
-    radial-gradient(ellipse at 80% 20%, rgba(37, 99, 235, 0.05) 0%, transparent 50%),
+  background: radial-gradient(ellipse at 20% 50%, rgba(109, 92, 232, 0.08) 0%, transparent 60%),
+    radial-gradient(ellipse at 80% 20%, rgba(109, 92, 232, 0.05) 0%, transparent 50%),
     var(--bg-primary);
 }
 
@@ -984,7 +991,7 @@ tr:hover td {
 
 /* Highlight */
 .text-highlight {
-  background-color: rgba(37, 99, 235, 0.3);
+  background-color: rgba(109, 92, 232, 0.3);
   padding: 1px 2px;
   border-radius: 2px;
 }

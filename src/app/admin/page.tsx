@@ -547,7 +547,7 @@ export default function AdminPage() {
             id: editingCourse.id,
             name: editingCourse.name,
             icon: editingCourse.icon || '📚',
-            color: editingCourse.color || '#2563EB',
+            color: editingCourse.color || '#6D5CE8',
             description: editingCourse.description || '',
             total_lessons: editingCourse.total_lessons || 0,
             total_questions: editingCourse.total_questions || 0,
@@ -1085,7 +1085,7 @@ export default function AdminPage() {
                 {/* Stats */}
                 <div className="grid grid-4" style={{ marginBottom: 'var(--space-6)' }}>
                     <div className="stat-card">
-                        <div className="stat-icon" style={{ background: 'rgba(37,99,235,0.15)', color: 'var(--brand-accent-light)' }}><BookOpen size={20} /></div>
+                        <div className="stat-icon" style={{ background: 'rgba(109, 92, 232,0.15)', color: 'var(--brand-accent-light)' }}><BookOpen size={20} /></div>
                         <div className="stat-value">{courses.length}</div>
                         <div className="stat-label">Courses</div>
                     </div>
@@ -1174,7 +1174,7 @@ export default function AdminPage() {
                                                             {mod.topics.sort((a, b) => a.sort_order - b.sort_order).map(topic => (
                                                                 <div key={topic.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-glass)', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-primary)' }}>
                                                                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                                                        {topic.lesson_type === 'video' ? <Video size={14} style={{ color: '#ef4444' }} /> : topic.lesson_type === 'pdf' ? <FileText size={14} style={{ color: '#3b82f6' }} /> : <FileQuestion size={14} style={{ color: '#10b981' }} />}
+                                                                        {topic.lesson_type === 'video' ? <Video size={14} style={{ color: '#ef4444' }} /> : topic.lesson_type === 'pdf' ? <FileText size={14} style={{ color: '#7C6CF0' }} /> : <FileQuestion size={14} style={{ color: '#10b981' }} />}
                                                                         <span style={{ fontWeight: 500, fontSize: 'var(--fs-sm)' }}>{topic.name}</span>
                                                                         {topic.lesson_type === 'quiz' && <span className="badge badge-success" style={{ fontSize: 9 }}>{topic.question_count} Qs</span>}
                                                                         {topic.content_url && <span className="badge badge-accent" style={{ fontSize: 9 }}>Content Uploaded</span>}
@@ -1201,7 +1201,7 @@ export default function AdminPage() {
                         })() : (
                             <>
                                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 'var(--space-4)' }}>
-                                    <button className="btn btn-primary btn-sm" onClick={() => setEditingCourse({ id: '', name: '', icon: '📚', color: '#2563EB', description: '', total_lessons: 0, total_questions: 0, sort_order: courses.length })}>
+                                    <button className="btn btn-primary btn-sm" onClick={() => setEditingCourse({ id: '', name: '', icon: '📚', color: '#6D5CE8', description: '', total_lessons: 0, total_questions: 0, sort_order: courses.length })}>
                                         <Plus size={14} /> Add Course
                                     </button>
                                 </div>
@@ -1483,7 +1483,7 @@ export default function AdminPage() {
                                 </tr></thead>
                                 <tbody>
                                     {filteredQuestions.map(q => (
-                                        <tr key={q.id} style={selectedQIds.has(q.id) ? { background: 'rgba(37, 99, 235, 0.08)' } : undefined}>
+                                        <tr key={q.id} style={selectedQIds.has(q.id) ? { background: 'rgba(109, 92, 232, 0.08)' } : undefined}>
                                             <td>
                                                 <input
                                                     type="checkbox"
@@ -1820,7 +1820,7 @@ export default function AdminPage() {
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
                                 <div className="input-group"><label>Icon (emoji)</label><input className="input" value={editingCourse.icon || ''} onChange={e => setEditingCourse({ ...editingCourse, icon: e.target.value })} placeholder="🧬" /></div>
-                                <div className="input-group"><label>Color</label><input className="input" type="color" value={editingCourse.color || '#2563EB'} onChange={e => setEditingCourse({ ...editingCourse, color: e.target.value })} /></div>
+                                <div className="input-group"><label>Color</label><input className="input" type="color" value={editingCourse.color || '#6D5CE8'} onChange={e => setEditingCourse({ ...editingCourse, color: e.target.value })} /></div>
                             </div>
                             <div className="input-group"><label>Description</label><input className="input" value={editingCourse.description || ''} onChange={e => setEditingCourse({ ...editingCourse, description: e.target.value })} /></div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
@@ -1857,7 +1857,7 @@ export default function AdminPage() {
                                     </select>
                                 </div>
                             </div>
-                            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-2)', cursor: 'pointer', padding: 'var(--space-3)', border: '1px solid var(--border-primary)', borderRadius: 'var(--radius-md)', background: editingSection.includes_memotive ? 'rgba(37,99,235,0.1)' : 'transparent' }}>
+                            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-2)', cursor: 'pointer', padding: 'var(--space-3)', border: '1px solid var(--border-primary)', borderRadius: 'var(--radius-md)', background: editingSection.includes_memotive ? 'rgba(109, 92, 232,0.1)' : 'transparent' }}>
                                 <input type="checkbox" style={{ marginTop: 3 }} checked={!!editingSection.includes_memotive} onChange={e => setEditingSection({ ...editingSection, includes_memotive: e.target.checked })} />
                                 <span>
                                     <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, display: 'block' }}>Includes Memotive</span>
@@ -1871,7 +1871,7 @@ export default function AdminPage() {
                                     {selectedCourse?.modules.map(mod => {
                                         const isAssigned = (editingSection.moduleIds || []).includes(mod.id);
                                         return (
-                                            <label key={mod.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-2)', cursor: 'pointer', borderRadius: 'var(--radius-sm)', background: isAssigned ? 'rgba(37,99,235,0.1)' : 'transparent' }}>
+                                            <label key={mod.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-2)', cursor: 'pointer', borderRadius: 'var(--radius-sm)', background: isAssigned ? 'rgba(109, 92, 232,0.1)' : 'transparent' }}>
                                                 <input type="checkbox" checked={isAssigned} onChange={() => {
                                                     const current = editingSection.moduleIds || [];
                                                     const updated = isAssigned ? current.filter(id => id !== mod.id) : [...current, mod.id];
@@ -2060,7 +2060,7 @@ export default function AdminPage() {
                             {platformStats && (
                                 <div className="grid grid-4" style={{ marginBottom: 'var(--space-6)', gap: 'var(--space-4)' }}>
                                     {[
-                                        { label: 'Total Students', value: platformStats.totalStudents, icon: <Users size={18} />, color: '#60a5fa' },
+                                        { label: 'Total Students', value: platformStats.totalStudents, icon: <Users size={18} />, color: '#A99DFF' },
                                         { label: 'Active This Week', value: platformStats.activeStudents, icon: <Activity size={18} />, color: '#34d399' },
                                         { label: 'Avg Score %', value: `${platformStats.avgScore}%`, icon: <Award size={18} />, color: '#f59e0b' },
                                         { label: 'Avg Correct Rate', value: `${platformStats.avgCorrectRate}%`, icon: <TrendingUp size={18} />, color: '#a78bfa' },
@@ -2364,7 +2364,7 @@ export default function AdminPage() {
                                             <td className="text-sm text-secondary">{m.email}</td>
                                             <td>
                                                 <span className="badge" style={{
-                                                    background: m.admin_role === 'super_admin' ? 'rgba(245,158,11,0.15)' : 'rgba(37,99,235,0.15)',
+                                                    background: m.admin_role === 'super_admin' ? 'rgba(245,158,11,0.15)' : 'rgba(109, 92, 232,0.15)',
                                                     color: m.admin_role === 'super_admin' ? 'var(--color-warning-light)' : 'var(--brand-accent-light)',
                                                 }}>
                                                     {m.admin_role === 'super_admin' && <Crown size={10} style={{ display: 'inline', marginRight: 2 }} />}
@@ -2831,7 +2831,7 @@ export default function AdminPage() {
                                 </div>
                             </div>
                             {editingTopic.lesson_type === 'pdf' && (
-                                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-2)', cursor: 'pointer', padding: 'var(--space-3)', border: '1px solid var(--border-primary)', borderRadius: 'var(--radius-md)', background: editingTopic.allow_download ? 'rgba(37,99,235,0.1)' : 'transparent' }}>
+                                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-2)', cursor: 'pointer', padding: 'var(--space-3)', border: '1px solid var(--border-primary)', borderRadius: 'var(--radius-md)', background: editingTopic.allow_download ? 'rgba(109, 92, 232,0.1)' : 'transparent' }}>
                                     <input type="checkbox" style={{ marginTop: 3 }} checked={!!editingTopic.allow_download} onChange={e => setEditingTopic({ ...editingTopic, allow_download: e.target.checked })} />
                                     <span>
                                         <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, display: 'block' }}>Students can download this PDF</span>

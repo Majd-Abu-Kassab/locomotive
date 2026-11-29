@@ -72,7 +72,7 @@ export default function ContactPage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-6)' }}>
                         <div style={{
                             width: 48, height: 48, borderRadius: 'var(--radius-md)',
-                            background: 'rgba(37,99,235,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            background: 'rgba(109, 92, 232,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                             color: 'var(--brand-accent-light)',
                         }}>
                             <MessageSquare size={24} />

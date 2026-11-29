@@ -193,7 +193,7 @@ export default function AnalyticsPage() {
                         {/* Stats Summary */}
                         <div className="grid grid-3" style={{ marginBottom: 'var(--space-6)' }}>
                             <div className="stat-card">
-                                <div className="stat-icon" style={{ background: 'rgba(37,99,235,0.15)', color: 'var(--brand-accent-light)' }}>
+                                <div className="stat-icon" style={{ background: 'rgba(109, 92, 232,0.15)', color: 'var(--brand-accent-light)' }}>
                                     <Target size={20} />
                                 </div>
                                 <div className="stat-value">{avgScore.toFixed(1)}</div>
@@ -232,8 +232,8 @@ export default function AnalyticsPage() {
                                 ].map((m, i) => (
                                     <div key={i} style={{
                                         padding: 'var(--space-4)',
-                                        background: m.unlocked ? 'rgba(37,99,235,0.08)' : 'var(--bg-glass)',
-                                        border: `1px solid ${m.unlocked ? 'rgba(37,99,235,0.2)' : 'var(--border-primary)'}`,
+                                        background: m.unlocked ? 'rgba(109, 92, 232,0.08)' : 'var(--bg-glass)',
+                                        border: `1px solid ${m.unlocked ? 'rgba(109, 92, 232,0.2)' : 'var(--border-primary)'}`,
                                         borderRadius: 'var(--radius-lg)',
                                         opacity: m.unlocked ? 1 : 0.5,
                                     }}>
