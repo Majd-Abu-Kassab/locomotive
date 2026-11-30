@@ -5,7 +5,7 @@ import { Upload } from 'tus-js-client';
 // connection), using a one-video upload pass from /api/admin/bunny-upload.
 
 const ROUTE = '/api/admin/bunny-upload';
-export const VIDEO_EXTENSIONS = ['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v'];
+export { VIDEO_EXTENSIONS } from '@/lib/courseContent';
 
 async function errorFrom(res: Response, fallback: string): Promise<Error> {
     const body = await res.json().catch(() => null);
@@ -23,8 +23,8 @@ export async function bunnyConfigured(): Promise<boolean> {
     }
 }
 
-/** Tells the server a lesson's Bunny video is no longer used, so it can be deleted (best effort). */
-export function forgetBunnyVideo(contentUrl: string | null | undefined): void {
+/** Tells the server a Bunny video is no longer needed (a failed upload), so it can be deleted (best effort). */
+function forgetBunnyVideo(contentUrl: string): void {
     const id = contentUrl?.startsWith('bunny:') ? contentUrl.slice('bunny:'.length) : null;
     if (id) fetch(`${ROUTE}?videoId=${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
 }
@@ -37,7 +37,7 @@ export async function uploadLessonVideo(lessonId: string, file: File, onProgress
     const start = await fetch(ROUTE, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ lessonId }),
+        body: JSON.stringify({ lessonId, fileName: file.name }),
     });
     if (!start.ok) throw await errorFrom(start, 'Couldn’t start the upload.');
     const pass: { endpoint: string; libraryId: string; videoId: string; expires: number; signature: string; title: string } = await start.json();

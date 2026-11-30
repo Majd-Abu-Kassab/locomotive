@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { COURSE_CONTENT_BUCKET, uploadPath } from '@/lib/courseContent';
 
 function isAbort(error: any) {
     if (!error) return false;
@@ -779,12 +780,12 @@ export async function adminSetQuestionsTopic(
 
 // ===== FILE UPLOADS =====
 
-export async function adminUploadCourseContent(supabase: SupabaseClient, file: File, courseId: string, topicId: string): Promise<{ url: string | null; error: Error | null }> {
-    const ext = file.name.split('.').pop();
-    const path = `${courseId}/${topicId}-${Date.now()}.${ext}`;
-    const { error } = await supabase.storage.from('course-content').upload(path, file, { upsert: true });
+export async function adminUploadCourseContent(supabase: SupabaseClient, file: File, courseId: string): Promise<{ url: string | null; error: Error | null }> {
+    // Named after the file, so the file library shows the name people know.
+    const path = uploadPath(courseId, file.name);
+    const { error } = await supabase.storage.from(COURSE_CONTENT_BUCKET).upload(path, file);
     if (error) return { url: null, error: new Error(error.message) };
-    const { data } = supabase.storage.from('course-content').getPublicUrl(path);
+    const { data } = supabase.storage.from(COURSE_CONTENT_BUCKET).getPublicUrl(path);
     return { url: data.publicUrl, error: null };
 }
 

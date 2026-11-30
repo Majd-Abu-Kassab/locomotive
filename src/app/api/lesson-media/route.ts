@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createSupabaseServer } from '@/lib/supabase-server';
 import { bunnyConfig, bunnyEmbedUrl, bunnyVideoId } from '@/lib/bunny';
+import { COURSE_CONTENT_BUCKET, storagePath } from '@/lib/courseContent';
 
 // GET /api/lesson-media?lessonId=…[&download=1]
 // Lesson PDFs, slides and older videos live in the private 'course-content'
@@ -14,21 +15,12 @@ import { bunnyConfig, bunnyEmbedUrl, bunnyVideoId } from '@/lib/bunny';
 // allowed to be downloaded (and slide decks, which can't be viewed otherwise).
 export const dynamic = 'force-dynamic';
 
-const BUCKET = 'course-content';
+const BUCKET = COURSE_CONTENT_BUCKET;
 // Long enough for a long lecture with pauses. The video player asks for a
 // fresh link if one expires mid-video.
 const LINK_SECONDS = 2 * 60 * 60;
 
 const noStore = { 'Cache-Control': 'no-store' };
-
-// Lessons store the bucket's public-style URL from upload time:
-//   https://<project>.supabase.co/storage/v1/object/public/course-content/<path>
-function storagePath(contentUrl: string): string | null {
-    const marker = `/storage/v1/object/public/${BUCKET}/`;
-    const at = contentUrl.indexOf(marker);
-    if (at === -1) return null;
-    return decodeURIComponent(contentUrl.slice(at + marker.length).split('?')[0]);
-}
 
 export async function GET(req: NextRequest) {
     const lessonId = req.nextUrl.searchParams.get('lessonId');

@@ -16,7 +16,9 @@ import { useToast } from '@/components/Toast';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { isAbortError } from '@/hooks/useAbortController';
 import { toRichText, toPlainText } from '@/lib/richText';
-import { bunnyConfigured, forgetBunnyVideo, uploadLessonVideo, VIDEO_EXTENSIONS } from '@/lib/bunnyUpload';
+import { bunnyConfigured, uploadLessonVideo, VIDEO_EXTENSIONS } from '@/lib/bunnyUpload';
+import { contentTypeFor, lessonFileMismatch } from '@/lib/courseContent';
+import FileLibrary from '@/components/admin/FileLibrary';
 import {
     getCourses, getAllQuestions,
     adminSaveCourse, adminDeleteCourse,
@@ -317,6 +319,7 @@ export default function AdminPage() {
     const [bunnyReady, setBunnyReady] = useState(false); // videos go to Bunny Stream
     const [contentCourseId, setContentCourseId] = useState('');
     const [contentTopicId, setContentTopicId] = useState('');
+    const [libraryKey, setLibraryKey] = useState(0); // reloads the file library after an upload
 
     // Sections tab
     const [selectedCourseId, setSelectedCourseId] = useState('');
@@ -561,17 +564,10 @@ export default function AdminPage() {
         setSavingCourse(false);
     };
 
-    // Content of lessons about to be deleted: their videos on Bunny are then
-    // deleted too (the server skips any another lesson still plays).
-    const lessonContent = (match: (courseId: string, moduleId: string, topicId: string) => boolean) =>
-        courses.flatMap(c => c.modules.flatMap(m => m.topics.filter(t => match(c.id, m.id, t.id)).map(t => t.content_url)));
-
     const handleDeleteCourse = async (courseId: string) => {
         if (!confirm('Delete this course and all its data?')) return;
-        const content = lessonContent(c => c === courseId);
         const { error } = await adminDeleteCourse(supabase, courseId);
         if (error) { addToast(error.message, 'error'); } else {
-            content.forEach(forgetBunnyVideo);
             addToast('Course deleted', 'success');
             setCourses(prev => prev.filter(c => c.id !== courseId));
             if (taxonomyCourseId === courseId) setTaxonomyCourseId('');
@@ -600,10 +596,8 @@ export default function AdminPage() {
 
     const handleDeleteModule = async (moduleId: string) => {
         if (!confirm('Delete this module and all its topics?')) return;
-        const content = lessonContent((_, m) => m === moduleId);
         const { error } = await adminDeleteModule(supabase, moduleId);
         if (error) { addToast(error.message, 'error'); } else {
-            content.forEach(forgetBunnyVideo);
             addToast('Module deleted', 'success');
             setCourses(await getCourses(supabase));
         }
@@ -633,10 +627,8 @@ export default function AdminPage() {
 
     const handleDeleteTopic = async (topicId: string) => {
         if (!confirm('Delete this topic?')) return;
-        const content = lessonContent((_, __, t) => t === topicId);
         const { error } = await adminDeleteTopic(supabase, topicId);
         if (error) { addToast(error.message, 'error'); } else {
-            content.forEach(forgetBunnyVideo);
             addToast('Topic deleted', 'success');
             setCourses(await getCourses(supabase));
         }
@@ -890,9 +882,12 @@ export default function AdminPage() {
     const handleContentUpload = async (file: File) => {
         if (!contentCourseId || !contentTopicId) { addToast('Select course and topic first', 'error'); return; }
         if (uploadingContent) return;
-        const ext = file.name.split('.').pop()?.toLowerCase() || '';
-        const isVideo = VIDEO_EXTENSIONS.includes(ext);
-        const previous = lessonContent((_, __, t) => t === contentTopicId)[0];
+        // Whatever the lesson showed before stays in the file library.
+        const contentType = contentTypeFor(file.name);
+        const isVideo = contentType === 'video';
+        const lessonType = courses.flatMap(c => c.modules.flatMap(m => m.topics)).find(t => t.id === contentTopicId)?.lesson_type;
+        const mismatch = lessonFileMismatch(lessonType, contentType);
+        if (mismatch) { addToast(`${mismatch} Choose another topic, or change its type in the course structure.`, 'error'); return; }
         setUploadingContent(true);
 
         // Videos go straight to Bunny Stream when it's set up (any size).
@@ -902,6 +897,7 @@ export default function AdminPage() {
                 await uploadLessonVideo(contentTopicId, file, setUploadPercent);
                 addToast('Video uploaded! Bunny is preparing it; it plays in a few minutes.', 'success');
                 setCourses(await getCourses(supabase));
+                setLibraryKey(k => k + 1);
             } catch (err) {
                 addToast(err instanceof Error ? err.message : 'The upload failed.', 'error');
             }
@@ -910,14 +906,13 @@ export default function AdminPage() {
             return;
         }
 
-        const { url, error } = await adminUploadCourseContent(supabase, file, contentCourseId, contentTopicId);
+        const { url, error } = await adminUploadCourseContent(supabase, file, contentCourseId);
         if (error) { addToast(error.message, 'error'); setUploadingContent(false); return; }
         if (url) {
-            const contentType = ext === 'pdf' ? 'pdf' : (ext === 'pptx' || ext === 'ppt') ? 'presentation' : isVideo ? 'video' : 'file';
+            setLibraryKey(k => k + 1); // in the library even if attaching it fails
             const { error: updateErr } = await adminUpdateTopicContent(supabase, contentTopicId, url, contentType);
             if (updateErr) { addToast(updateErr.message, 'error'); }
             else {
-                forgetBunnyVideo(previous); // a Bunny video this file replaced
                 const label = contentType === 'pdf' ? 'PDF' : contentType === 'video' ? 'Video' : 'Presentation';
                 addToast(`${label} uploaded successfully!`, 'success');
                 setCourses(await getCourses(supabase));
@@ -1266,6 +1261,7 @@ export default function AdminPage() {
                                 {bunnyReady
                                     ? 'Upload videos, PDF study materials, or PowerPoint presentations to any topic. Videos can be any size: they go to Bunny Stream, which streams them in the right quality for each student’s connection. PDFs and presentations: max 50MB.'
                                     : 'Upload videos, PDF study materials, or PowerPoint presentations to any topic. Max 50MB per file.'}
+                                {' '}Already uploaded the file for another topic? Choose the topic here, then click <strong>Use in this topic</strong> on the file in the <strong>File library</strong> below.
                             </p>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
                                 <div className="input-group">
@@ -1370,6 +1366,16 @@ export default function AdminPage() {
                                 );
                             })()}
                         </div>
+
+                        <FileLibrary
+                            lesson={(() => {
+                                const t = courses.find(c => c.id === contentCourseId)?.modules.flatMap(m => m.topics).find(t => t.id === contentTopicId);
+                                return t ? { id: t.id, name: t.name, type: t.lesson_type } : null;
+                            })()}
+                            refreshKey={libraryKey}
+                            onAttached={async () => setCourses(await getCourses(supabase))}
+                            toast={addToast}
+                        />
                     </div>
                 )}
 

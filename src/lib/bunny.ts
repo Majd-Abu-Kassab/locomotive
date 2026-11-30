@@ -85,6 +85,44 @@ export async function bunnyCreateVideo(cfg: BunnyConfig, title: string): Promise
     return body.guid;
 }
 
+export interface BunnyVideo {
+    guid: string;
+    title: string;
+    /** 0 created (nothing uploaded yet), 1 uploaded, 2 processing, 3 transcoding, 4 ready, 5 error, 6 upload failed. */
+    status: number;
+    /** Seconds. */
+    length: number;
+    storageSize: number;
+    dateUploaded: string;
+}
+
+/** Every video in the library, newest first. */
+export async function bunnyListVideos(cfg: BunnyConfig): Promise<BunnyVideo[]> {
+    const PER_PAGE = 1000;
+    const videos: BunnyVideo[] = [];
+    for (let page = 1; ; page++) {
+        const res = await api(cfg, `/videos?page=${page}&itemsPerPage=${PER_PAGE}&orderBy=date`);
+        if (!res.ok) throw new Error(`Bunny refused to list the videos (HTTP ${res.status})`);
+        const body = await res.json().catch(() => null);
+        const items: BunnyVideo[] = Array.isArray(body?.items) ? body.items : [];
+        videos.push(...items.filter(v => isBunnyVideoId(v.guid)));
+        if (items.length < PER_PAGE) return videos;
+    }
+}
+
+/** One video, or null if the library has no such video. */
+export async function bunnyGetVideo(cfg: BunnyConfig, videoId: string): Promise<BunnyVideo | null> {
+    const res = await api(cfg, `/videos/${encodeURIComponent(videoId)}`);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Bunny refused to look up the video (HTTP ${res.status})`);
+    const body = await res.json().catch(() => null);
+    return isBunnyVideoId(body?.guid) ? body : null;
+}
+
+/** When Bunny says a video was created (its times are UTC without a zone). */
+export const bunnyUploadedAt = (v: BunnyVideo) =>
+    new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(v.dateUploaded) ? v.dateUploaded : `${v.dateUploaded}Z`);
+
 /** Deletes a video from the library; one that's already gone counts as deleted. */
 export async function bunnyDeleteVideo(cfg: BunnyConfig, videoId: string): Promise<void> {
     const res = await api(cfg, `/videos/${encodeURIComponent(videoId)}`, { method: 'DELETE' });
