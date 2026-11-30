@@ -983,8 +983,12 @@ export async function adminGetAllStudentAccess(supabase: SupabaseClient, signal?
         return [];
     }
 
+    // Show who each row is for, not just their user id.
+    const people = await adminGetProfileLabels(supabase, (data || []).map(r => r.user_id), signal);
     return (data || []).map(row => ({
         ...row,
+        student_email: people.get(row.user_id)?.email ?? undefined,
+        student_name: people.get(row.user_id)?.name ?? undefined,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         section_name: (row as any).course_sections?.name,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1427,15 +1431,37 @@ export async function adminRemoveUserRole(supabase: SupabaseClient, userId: stri
 }
 
 export async function adminFindUserByEmail(supabase: SupabaseClient, email: string, signal?: AbortSignal): Promise<{ id: string; email: string; first_name: string | null; last_name: string | null } | null> {
+    // ilike, for a case-insensitive match; its wildcards (% and _, common in
+    // emails like first_name@...) are escaped so only that exact address matches.
+    const exact = email.trim().replace(/[\\%_]/g, '\\$&');
     const { data, error } = await supabase
         .from('profiles')
         .select('id, email, first_name, last_name')
-        .ilike('email', email.trim())
+        .ilike('email', exact)
         .abortSignal(signal!)
-        .single();
+        .maybeSingle();
 
     if (error || !data) return null;
     return data;
+}
+
+/** Names and emails for the given user ids (for admin lists that only store ids). */
+export async function adminGetProfileLabels(supabase: SupabaseClient, ids: string[], signal?: AbortSignal): Promise<Map<string, { email: string | null; name: string | null }>> {
+    const out = new Map<string, { email: string | null; name: string | null }>();
+    const unique = [...new Set(ids)];
+    for (let i = 0; i < unique.length; i += 100) {
+        const { data, error } = await supabase
+            .from('profiles')
+            .select('id, email, first_name, last_name')
+            .in('id', unique.slice(i, i + 100))
+            .abortSignal(signal!);
+        if (error) { throwIfAborted(error, signal); console.error('Error fetching profiles:', error.message); break; }
+        for (const p of data ?? []) {
+            const name = [p.first_name, p.last_name].filter(Boolean).join(' ').trim();
+            out.set(p.id, { email: p.email ?? null, name: name || null });
+        }
+    }
+    return out;
 }
 
 // ===== SUPPORT MESSAGES =====

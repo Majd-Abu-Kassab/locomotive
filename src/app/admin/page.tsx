@@ -963,13 +963,30 @@ export default function AdminPage() {
     };
 
     // ===== GRANT ACCESS HANDLER =====
+    // The student is found by their email (what admins know); a user id is
+    // accepted too. Access is per paid section.
     const handleGrantAccess = async () => {
-        if (!grantUserId || !grantSectionId) return;
+        const who = grantUserId.trim();
+        if (!who || !grantSectionId) return;
         setGrantLoading(true);
-        const { error } = await adminGrantAccess(supabase, grantUserId, grantSectionId, grantNotes);
+        let userId = who, label = who;
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(who)) {
+            const student = await adminFindUserByEmail(supabase, who);
+            if (!student) {
+                addToast(`No account uses ${who}. The student needs to sign up first, with that email; then grant access.`, 'error');
+                setGrantLoading(false);
+                return;
+            }
+            userId = student.id;
+            label = [student.first_name, student.last_name].filter(Boolean).join(' ') || student.email;
+        }
+        const section = allSections.find(s => s.id === grantSectionId);
+        const { error } = await adminGrantAccess(supabase, userId, grantSectionId, grantNotes);
 
-        if (error) { addToast(error.message, 'error'); } else {
-            addToast('Access granted!', 'success');
+        if (error) {
+            addToast(/foreign key|violates/i.test(error.message) ? 'No student has that user ID.' : error.message, 'error');
+        } else {
+            addToast(`Access granted: ${label} can now open ${section ? `${section.courseName} — ${section.name}` : 'that section'}.`, 'success');
             setGrantUserId(''); setGrantSectionId(''); setGrantNotes('');
             setStudentAccess(await adminGetAllStudentAccess(supabase));
         }
@@ -1618,13 +1635,13 @@ export default function AdminPage() {
                             </h3>
                             <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 3fr auto', gap: 'var(--space-4)', alignItems: 'end' }}>
                                 <div className="input-group">
-                                    <label>Student User ID</label>
-                                    <input className="input" value={grantUserId} onChange={e => setGrantUserId(e.target.value)} placeholder="UUID from Supabase Auth" />
+                                    <label htmlFor="grant-student">Student email</label>
+                                    <input id="grant-student" className="input" type="email" autoComplete="off" value={grantUserId} onChange={e => setGrantUserId(e.target.value)} placeholder="student@example.com" />
                                 </div>
                                 <div className="input-group">
-                                    <label>Section</label>
-                                    <select className="select" value={grantSectionId} onChange={e => setGrantSectionId(e.target.value)}>
-                                        <option value="">Select section...</option>
+                                    <label htmlFor="grant-section">Course section</label>
+                                    <select id="grant-section" className="select" value={grantSectionId} onChange={e => setGrantSectionId(e.target.value)} disabled={allSections.length === 0}>
+                                        <option value="">{allSections.length === 0 ? 'No paid sections yet' : 'Select section...'}</option>
                                         {allSections.map(s => (
                                             <option key={s.id} value={s.id}>{s.courseName} — {s.name}</option>
                                         ))}
@@ -1634,22 +1651,35 @@ export default function AdminPage() {
                                     <label>Notes (optional)</label>
                                     <input className="input" value={grantNotes} onChange={e => setGrantNotes(e.target.value)} placeholder="e.g. Scholarship, promotion..." />
                                 </div>
-                                <button className="btn btn-primary btn-sm" disabled={!grantUserId || !grantSectionId || grantLoading} onClick={handleGrantAccess}>
+                                <button className="btn btn-primary btn-sm" disabled={!grantUserId.trim() || !grantSectionId || grantLoading} onClick={handleGrantAccess}>
                                     {grantLoading ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Gift size={14} />} Grant
                                 </button>
                             </div>
+                            <p className="text-xs text-secondary" style={{ marginTop: 'var(--space-3)' }}>
+                                Access is given per paid section: the student can open that section’s modules. Course content that isn’t in any section is already open to every student.
+                                {' '}The student must have an account first. Sections and the modules in them are set up under <strong>Sections &amp; Pricing</strong>.
+                            </p>
                         </div>
 
                         <h3 style={{ fontSize: 'var(--fs-md)', fontWeight: 600, marginBottom: 'var(--space-4)' }}>All Student Access</h3>
                         <div className="table-wrapper">
                             <table>
-                                <thead><tr><th>User ID</th><th>Course</th><th>Section</th><th>Status</th><th>Granted</th><th>Notes</th><th>Actions</th></tr></thead>
+                                <thead><tr><th>Student</th><th>Course</th><th>Section</th><th>Status</th><th>Granted</th><th>Notes</th><th>Actions</th></tr></thead>
                                 <tbody>
                                     {studentAccess.length === 0 ? (
                                         <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--text-tertiary)', padding: 'var(--space-6)' }}>No student access records yet</td></tr>
                                     ) : studentAccess.map(a => (
                                         <tr key={a.id}>
-                                            <td className="text-xs text-secondary" style={{ maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.user_id}</td>
+                                            <td style={{ maxWidth: 220 }}>
+                                                {a.student_name || a.student_email ? (
+                                                    <>
+                                                        <div className="text-sm" style={{ fontWeight: 600 }}>{a.student_name || a.student_email}</div>
+                                                        {a.student_name && a.student_email && <div className="text-xs text-secondary" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.student_email}</div>}
+                                                    </>
+                                                ) : (
+                                                    <span className="text-xs text-secondary" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }} title={a.user_id}>{a.user_id}</span>
+                                                )}
+                                            </td>
                                             <td className="text-sm">{a.course_name}</td>
                                             <td className="text-sm">{a.section_name}</td>
                                             <td>
