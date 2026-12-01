@@ -38,7 +38,7 @@ export function uploadPath(courseId: string, fileName: string): string {
     const base = dot > 0 ? fileName.slice(0, dot) : fileName;
     const ext = dot > 0 ? extension(fileName).replace(/[^a-z0-9]/g, '') : '';
     // Storage keys allow only plain letters, digits and a few symbols.
-    const safe = base.normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    const safe = base.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
         .replace(/[^\w .()-]+/g, '-').replace(/-{2,}/g, '-').replace(/\s+/g, ' ')
         .trim().slice(0, 80) || 'file';
     return `${courseId}/${Date.now()}-${safe}${ext ? `.${ext}` : ''}`;

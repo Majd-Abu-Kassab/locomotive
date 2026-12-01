@@ -270,6 +270,7 @@ export default function AdminPage() {
     // Keep ref in sync with state
     useEffect(() => { coursesRef.current = courses; }, [courses]);
     const [editingCourse, setEditingCourse] = useState<Partial<CourseWithModules> | null>(null);
+    const [editingCourseIsNew, setEditingCourseIsNew] = useState(false); // a new course picks its ID; an existing one keeps it
     const [savingCourse, setSavingCourse] = useState(false);
 
     // Modules/Topics state
@@ -544,10 +545,10 @@ export default function AdminPage() {
 
     // ===== COURSE HANDLERS =====
     const handleSaveCourse = async () => {
-        if (!editingCourse || !editingCourse.id || !editingCourse.name) return;
+        if (!editingCourse || !editingCourse.id?.trim() || !editingCourse.name) return;
         setSavingCourse(true);
         const { error } = await adminSaveCourse(supabase, {
-            id: editingCourse.id,
+            id: editingCourse.id.trim(),
             name: editingCourse.name,
             icon: editingCourse.icon || '📚',
             color: editingCourse.color || '#6D5CE8',
@@ -555,7 +556,7 @@ export default function AdminPage() {
             total_lessons: editingCourse.total_lessons || 0,
             total_questions: editingCourse.total_questions || 0,
             sort_order: editingCourse.sort_order || courses.length,
-        });
+        }, editingCourseIsNew);
         if (error) { addToast(error.message, 'error'); } else {
             addToast('Course saved!', 'success');
             setCourses(await getCourses(supabase));
@@ -579,9 +580,9 @@ export default function AdminPage() {
     const handleSaveModule = async () => {
         if (!editingModule || !managingCourseStructure || !editingModule.name) return;
         setSavingModule(true);
-        const id = editingModule.id || editingModule.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        // A new module gets an ID of its own (never one already used in any course).
         const { error } = await adminSaveModule(supabase, {
-            id,
+            id: editingModule.id || undefined,
             course_id: managingCourseStructure,
             name: editingModule.name,
             sort_order: editingModule.sort_order || 0,
@@ -607,13 +608,12 @@ export default function AdminPage() {
     const handleSaveTopic = async () => {
         if (!editingTopic || !editingTopic.module_id || !editingTopic.name) return;
         setSavingTopic(true);
-        const id = editingTopic.id || editingTopic.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        // A new topic gets an ID of its own (never one already used in any course).
         const { error } = await adminSaveTopic(supabase, {
-            id,
+            id: editingTopic.id || undefined,
             module_id: editingTopic.module_id,
             name: editingTopic.name,
             lesson_type: editingTopic.lesson_type || 'video',
-            question_count: editingTopic.question_count || 0,
             sort_order: editingTopic.sort_order || 0,
             allow_download: !!editingTopic.allow_download,
         });
@@ -1213,7 +1213,7 @@ export default function AdminPage() {
                         })() : (
                             <>
                                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 'var(--space-4)' }}>
-                                    <button className="btn btn-primary btn-sm" onClick={() => setEditingCourse({ id: '', name: '', icon: '📚', color: '#6D5CE8', description: '', total_lessons: 0, total_questions: 0, sort_order: courses.length })}>
+                                    <button className="btn btn-primary btn-sm" onClick={() => { setEditingCourseIsNew(true); setEditingCourse({ id: '', name: '', icon: '📚', color: '#6D5CE8', description: '', total_lessons: 0, total_questions: 0, sort_order: courses.length }); }}>
                                         <Plus size={14} /> Add Course
                                     </button>
                                 </div>
@@ -1239,7 +1239,7 @@ export default function AdminPage() {
                                                     <td>
                                                         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                                                             <button className="btn btn-secondary btn-sm" onClick={() => setManagingCourseStructure(course.id)}><FolderTree size={14} /> Structure</button>
-                                                            <button className="btn btn-ghost btn-sm" onClick={() => setEditingCourse(course)}><Edit3 size={14} /></button>
+                                                            <button className="btn btn-ghost btn-sm" onClick={() => { setEditingCourseIsNew(false); setEditingCourse(course); }}><Edit3 size={14} /></button>
                                                             <button className="btn btn-ghost btn-sm" style={{ color: 'var(--color-danger)' }} onClick={() => handleDeleteCourse(course.id)}><Trash2 size={14} /></button>
                                                         </div>
                                                     </td>
@@ -1846,12 +1846,17 @@ export default function AdminPage() {
                 <div className="modal-overlay" onClick={() => setEditingCourse(null)}>
                     <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 500 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-5)' }}>
-                            <h2 style={{ fontSize: 'var(--fs-lg)', fontWeight: 600 }}>{editingCourse.id ? 'Edit Course' : 'New Course'}</h2>
+                            <h2 style={{ fontSize: 'var(--fs-lg)', fontWeight: 600 }}>{editingCourseIsNew ? 'New Course' : 'Edit Course'}</h2>
                             <button className="btn btn-ghost btn-sm" onClick={() => setEditingCourse(null)}><X size={16} /></button>
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
-                                <div className="input-group"><label>ID (slug)</label><input className="input" value={editingCourse.id || ''} onChange={e => setEditingCourse({ ...editingCourse, id: e.target.value })} placeholder="e.g. biology" /></div>
+                                <div className="input-group">
+                                    <label>ID (slug)</label>
+                                    {editingCourseIsNew
+                                        ? <input className="input" value={editingCourse.id || ''} onChange={e => setEditingCourse({ ...editingCourse, id: e.target.value })} placeholder="e.g. biology" title="Must be different from every other course’s ID. It can’t be changed later." />
+                                        : <input className="input" value={editingCourse.id || ''} disabled title="A course’s ID can’t be changed: its pages and lessons use it." />}
+                                </div>
                                 <div className="input-group"><label>Name</label><input className="input" value={editingCourse.name || ''} onChange={e => setEditingCourse({ ...editingCourse, name: e.target.value })} placeholder="e.g. Biology" /></div>
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
@@ -2812,10 +2817,13 @@ export default function AdminPage() {
                                 <label>Name</label>
                                 <input className="input" value={editingModule.name || ''} onChange={e => setEditingModule({ ...editingModule, name: e.target.value })} placeholder="e.g. The Cell" />
                             </div>
-                            <div className="input-group">
-                                <label>ID (slug)</label>
-                                <input className="input" value={editingModule.id || ''} onChange={e => setEditingModule({ ...editingModule, id: e.target.value })} placeholder="Leave empty to auto-generate" />
-                            </div>
+                            {/* New modules get an ID made from the name, never one that's already used. */}
+                            {editingModule.id && (
+                                <div className="input-group">
+                                    <label>ID (slug)</label>
+                                    <input className="input" value={editingModule.id} disabled title="Set automatically when the module was created" />
+                                </div>
+                            )}
                             <div className="input-group">
                                 <label>Sort Order</label>
                                 <input className="input" type="number" value={editingModule.sort_order || 0} onChange={e => setEditingModule({ ...editingModule, sort_order: parseInt(e.target.value) || 0 })} />
@@ -2842,10 +2850,18 @@ export default function AdminPage() {
                                 <input className="input" value={editingTopic.name || ''} onChange={e => setEditingTopic({ ...editingTopic, name: e.target.value })} placeholder="e.g. Mitochondria" />
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
-                                <div className="input-group">
-                                    <label>ID (slug)</label>
-                                    <input className="input" value={editingTopic.id || ''} onChange={e => setEditingTopic({ ...editingTopic, id: e.target.value })} placeholder="Auto-generates" />
-                                </div>
+                                {/* New topics get an ID made from the name, never one that's already used. */}
+                                {editingTopic.id ? (
+                                    <div className="input-group">
+                                        <label>ID (slug)</label>
+                                        <input className="input" value={editingTopic.id} disabled title="Set automatically when the topic was created" />
+                                    </div>
+                                ) : (
+                                    <div className="input-group">
+                                        <label>ID (slug)</label>
+                                        <input className="input" value="Set automatically" disabled title="Made from the name; never one already used in any course" />
+                                    </div>
+                                )}
                                 <div className="input-group">
                                     <label>Sort Order</label>
                                     <input className="input" type="number" value={editingTopic.sort_order || 0} onChange={e => setEditingTopic({ ...editingTopic, sort_order: parseInt(e.target.value) || 0 })} />

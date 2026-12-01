@@ -490,6 +490,13 @@ export async function markTopicIncomplete(supabase: SupabaseClient, userId: stri
 }
 
 // ===== ADMIN =====
+// Courses, modules and topics are saved with insert (new) or update (existing),
+// never upsert: an upsert with an id that's already taken silently took over
+// that row, e.g. a new topic named like one in another course moved it here.
+
+const UNIQUE_VIOLATION = '23505';
+
+/** A course, created (isNew) or updated. A new course can't take an id that's in use. */
 export async function adminSaveCourse(supabase: SupabaseClient, course: {
     id: string;
     name: string;
@@ -499,9 +506,58 @@ export async function adminSaveCourse(supabase: SupabaseClient, course: {
     total_lessons: number;
     total_questions: number;
     sort_order: number;
-}): Promise<{ error: Error | null }> {
-    const { error } = await supabase.from('courses').upsert(course, { onConflict: 'id' });
-    return { error: error ? new Error(error.message) : null };
+}, isNew: boolean): Promise<{ error: Error | null }> {
+    const id = course.id.trim();
+    if (!id) return { error: new Error('Give the course an ID.') };
+    if (isNew) {
+        const { error } = await supabase.from('courses').insert({ ...course, id });
+        if (error?.code === UNIQUE_VIOLATION) {
+            return { error: new Error(`A course with the ID “${id}” already exists. Choose a different ID.`) };
+        }
+        return { error: error ? new Error(error.message) : null };
+    }
+    // An existing course keeps its id: lessons, sections and links use it.
+    const fields: Partial<typeof course> = { ...course };
+    delete fields.id;
+    const { data, error } = await supabase.from('courses').update(fields).eq('id', id).select('id');
+    if (error) return { error: new Error(error.message) };
+    return { error: data?.length ? null : new Error('This course no longer exists. Reload the page.') };
+}
+
+/** The name as an id: lowercase letters, digits and dashes. */
+function slugify(name: string, fallback: string): string {
+    const slug = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, '');
+    return slug || fallback;
+}
+
+/**
+ * Inserts a new module or topic with an id made from its name, numbered
+ * (name-2, name-3…) when that id is taken anywhere, in any course.
+ */
+async function insertWithNewId(
+    supabase: SupabaseClient, table: 'modules' | 'topics', row: Record<string, unknown> & { name: string },
+): Promise<{ id: string | null; error: Error | null }> {
+    const base = slugify(row.name, table === 'modules' ? 'module' : 'topic');
+    const { data, error } = await supabase.from(table).select('id').like('id', `${base}%`);
+    if (error) return { id: null, error: new Error(error.message) };
+    const taken = new Set((data ?? []).map((r: { id: string }) => r.id));
+    for (let n = 1; n <= 1000; n++) {
+        const id = n === 1 ? base : `${base}-${n}`;
+        if (taken.has(id)) continue;
+        const { error: insertError } = await supabase.from(table).insert({ ...row, id });
+        if (!insertError) return { id, error: null };
+        if (insertError.code !== UNIQUE_VIOLATION) return { id: null, error: new Error(insertError.message) };
+        taken.add(id); // taken a moment ago; try the next number
+    }
+    return { id: null, error: new Error('Couldn’t find a free ID for this name. Try a different name.') };
+}
+
+/** Updates an existing row by id; an error if it no longer exists. */
+async function updateById(supabase: SupabaseClient, table: 'modules' | 'topics', id: string, fields: Record<string, unknown>, what: string) {
+    const { data, error } = await supabase.from(table).update(fields).eq('id', id).select('id');
+    if (error) return { error: new Error(error.message) };
+    return { error: data?.length ? null : new Error(`This ${what} no longer exists. Reload the page.`) };
 }
 
 export async function adminDeleteCourse(supabase: SupabaseClient, courseId: string): Promise<{ error: Error | null }> {
@@ -509,14 +565,16 @@ export async function adminDeleteCourse(supabase: SupabaseClient, courseId: stri
     return { error: error ? new Error(error.message) : null };
 }
 
+/** A module: created with a new id when it has none, otherwise updated. */
 export async function adminSaveModule(supabase: SupabaseClient, module: {
-    id: string;
+    id?: string;
     course_id: string;
     name: string;
     sort_order: number;
 }): Promise<{ error: Error | null }> {
-    const { error } = await supabase.from('modules').upsert(module, { onConflict: 'id' });
-    return { error: error ? new Error(error.message) : null };
+    const { id, ...fields } = module;
+    if (id) return updateById(supabase, 'modules', id, { name: fields.name, sort_order: fields.sort_order }, 'module');
+    return insertWithNewId(supabase, 'modules', fields);
 }
 
 export async function adminDeleteModule(supabase: SupabaseClient, moduleId: string): Promise<{ error: Error | null }> {
@@ -524,17 +582,21 @@ export async function adminDeleteModule(supabase: SupabaseClient, moduleId: stri
     return { error: error ? new Error(error.message) : null };
 }
 
+/**
+ * A topic: created with a new id when it has none, otherwise updated. Its
+ * question count is kept by the database, so saving never changes it.
+ */
 export async function adminSaveTopic(supabase: SupabaseClient, topic: {
-    id: string;
+    id?: string;
     module_id: string;
     name: string;
-    question_count: number;
     lesson_type: 'video' | 'pdf' | 'quiz';
     sort_order: number;
     allow_download: boolean;
 }): Promise<{ error: Error | null }> {
-    const { error } = await supabase.from('topics').upsert(topic, { onConflict: 'id' });
-    return { error: error ? new Error(error.message) : null };
+    const { id, ...fields } = topic;
+    if (id) return updateById(supabase, 'topics', id, fields, 'topic');
+    return insertWithNewId(supabase, 'topics', { ...fields, question_count: 0 });
 }
 
 export async function adminDeleteTopic(supabase: SupabaseClient, topicId: string): Promise<{ error: Error | null }> {
