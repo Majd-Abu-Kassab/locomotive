@@ -11,7 +11,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
-import { getCourse, getCourseSections, getQuestions, markTopicComplete, markTopicIncomplete, CourseWithModules, TopicWithProgress, CourseSection } from '@/lib/api';
+import { getCourse, getCourseSections, startQuiz, markTopicComplete, markTopicIncomplete, CourseWithModules, TopicWithProgress, CourseSection } from '@/lib/api';
 import { decodeParam } from '@/lib/params';
 import { LessonVideo, LessonFile, LessonDownloadButton } from '@/components/LessonMedia';
 import PdfViewer from '@/components/PdfViewer';
@@ -35,6 +35,8 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
     // The quiz whose Start found no questions (its count may be stale while
     // the page is open). Keyed by id so it can't carry over to another lesson.
     const [emptyQuizId, setEmptyQuizId] = useState<string | null>(null);
+    // Why the last Start didn't work (e.g. signed out, or the section is locked).
+    const [quizError, setQuizError] = useState<string | null>(null);
 
     useEffect(() => {
         // Wait for auth to resolve before fetching. Section unlock status is
@@ -111,14 +113,17 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
     const startExamQuiz = async () => {
         if (!course || !topic) return;
         setQuizLoading(true);
+        setQuizError(null);
         try {
-            // Only the questions placed in this quiz (admin: Course → Module › Quiz).
-            const questions = await getQuestions(supabase, { lessonId: topic.id });
-            if (questions.length === 0) {
+            // Only the questions placed in this quiz (admin: Course → Module › Quiz),
+            // from the server, which checks the student may open it.
+            const { sessionId, questions } = await startQuiz(supabase, topic.id);
+            if (!sessionId || questions.length === 0) {
                 setEmptyQuizId(topic.id);
                 setQuizLoading(false);
                 return;
             }
+            sessionStorage.setItem('test_session_id', sessionId);
             sessionStorage.setItem('test_questions', JSON.stringify(questions));
             sessionStorage.setItem('test_mode', 'timed');
             // Total countdown for the whole quiz (100s × number of questions),
@@ -130,6 +135,7 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
             router.push('/test/quiz');
         } catch (err) {
             console.error('Error starting quiz:', err);
+            setQuizError(err instanceof Error ? err.message : 'The quiz couldn’t start. Please try again.');
             setQuizLoading(false);
         }
     };
@@ -403,6 +409,11 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
                                             ? <><Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> Starting…</>
                                             : <>Start Quiz <ArrowRight size={18} /></>}
                                     </button>
+                                    {quizError && (
+                                        <p role="alert" style={{ color: 'var(--color-danger)', fontSize: 'var(--fs-sm)', marginTop: 'var(--space-3)' }}>
+                                            {quizError}
+                                        </p>
+                                    )}
                                 </>
                             )}
                         </div>

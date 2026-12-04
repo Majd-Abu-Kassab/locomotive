@@ -9,7 +9,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
-import { saveTestResult, saveTestAnswers, getTestReview, markTopicComplete, QuestionRow, getQuestions } from '@/lib/api';
+import { submitTest, getTestReview, markTopicComplete, startCustomTest, TestQuestion, TestOutcome } from '@/lib/api';
 import { RichTextPreview } from '@/components/RichTextEditor';
 import { useToast } from '@/components/Toast';
 import './test-sim.css';
@@ -17,6 +17,8 @@ import './test-sim.css';
 type AnswerState = { [qIndex: number]: number | null };
 type MarkedState = { [qIndex: number]: boolean };
 type NoteState = { [qIndex: number]: string };
+/** The score as the server marked it. */
+type Score = { correct: number; incorrect: number; unanswered: number; score: number; maxScore: number };
 
 export default function TestSimulationPage() {
     const router = useRouter();
@@ -24,7 +26,8 @@ export default function TestSimulationPage() {
     const supabase = useSupabase();
     const { getSignal } = useAbortController();
     const { addToast } = useToast();
-    const [questions, setQuestions] = useState<QuestionRow[]>([]);
+    // Without answers until the test is submitted (the server sends them then).
+    const [questions, setQuestions] = useState<TestQuestion[]>([]);
     const [testMode, setTestMode] = useState<'timed' | 'untimed'>('timed');
     const [testName, setTestName] = useState('Practice Test');
     const [loading, setLoading] = useState(true);
@@ -40,7 +43,12 @@ export default function TestSimulationPage() {
     const [reviewing, setReviewing] = useState(false);
     const [perQuestionTimer, setPerQuestionTimer] = useState(false);
     const [highlightMode, setHighlightMode] = useState(false);
-    const [saving, setSaving] = useState(false);
+    // Set once the server has marked the test (or for a past test, its saved score).
+    const [outcome, setOutcome] = useState<Score | null>(null);
+    // Why marking failed (e.g. the connection dropped); the student can retry.
+    const [submitError, setSubmitError] = useState<string | null>(null);
+    // Why the questions couldn't load.
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [startTime] = useState(Date.now());
     // Set when reviewing a past test from Previous Tests (its date taken).
     const [pastDate, setPastDate] = useState<string | null>(null);
@@ -54,6 +62,10 @@ export default function TestSimulationPage() {
     // replacing the intended quiz questions. This ref guards against that.
     const didLoadRef = useRef(false);
     const lessonIdRef = useRef<string | null>(null);
+    // The server's id for this test: submitting marks exactly the questions it handed out.
+    const sessionIdRef = useRef<string | null>(null);
+    // Time taken, fixed when the test is submitted (kept for a retry).
+    const durationRef = useRef('');
     useEffect(() => {
         if (didLoadRef.current) return;
         didLoadRef.current = true;
@@ -69,6 +81,13 @@ export default function TestSimulationPage() {
                     setTestName(past.result.name);
                     setTestMode(past.result.mode);
                     setPastDate(past.result.date);
+                    setOutcome({
+                        correct: past.result.correct,
+                        incorrect: past.result.incorrect,
+                        unanswered: past.result.unanswered,
+                        score: Number(past.result.score),
+                        maxScore: Number(past.result.max_score),
+                    });
                     setSubmitted(true);
                 }
                 setLoading(false);
@@ -76,6 +95,7 @@ export default function TestSimulationPage() {
             }
 
             const stored = sessionStorage.getItem('test_questions');
+            const storedSession = sessionStorage.getItem('test_session_id');
             const storedMode = sessionStorage.getItem('test_mode') as 'timed' | 'untimed' | null;
             const storedName = sessionStorage.getItem('test_name');
             const perQ = sessionStorage.getItem('test_timer_mode') === 'per-question';
@@ -83,8 +103,9 @@ export default function TestSimulationPage() {
             lessonIdRef.current = sessionStorage.getItem('test_lesson_id');
             sessionStorage.removeItem('test_lesson_id');
 
-            if (stored) {
+            if (stored && storedSession) {
                 const parsed = JSON.parse(stored);
+                sessionIdRef.current = storedSession;
                 setQuestions(parsed);
                 if (storedMode) setTestMode(storedMode);
                 if (storedName) setTestName(storedName);
@@ -94,18 +115,24 @@ export default function TestSimulationPage() {
                 else setTimeLeft(parsed.length * 100); // 100 seconds per question (IMAT rule)
                 // Clean up
                 sessionStorage.removeItem('test_questions');
+                sessionStorage.removeItem('test_session_id');
                 sessionStorage.removeItem('test_mode');
                 sessionStorage.removeItem('test_name');
                 sessionStorage.removeItem('test_timer_mode');
             } else {
-                // Fallback: load random questions
+                // Fallback (e.g. the page was reloaded): 10 random questions.
+                lessonIdRef.current = null;
                 const signal = getSignal();
                 try {
-                    const data = await getQuestions(supabase, { limit: 10 }, signal);
-                    setQuestions(data);
+                    const started = await startCustomTest(supabase, { pick: null, difficulty: 'all', source: 'all', count: 10 });
+                    if (signal.aborted) return;
+                    sessionIdRef.current = started.sessionId;
+                    setQuestions(started.questions);
+                    setTimeLeft(started.questions.length * 100);
                 } catch (err) {
                     if (isAbortError(err)) return;
                     console.error('Error fetching fallback questions:', err);
+                    setLoadError(err instanceof Error ? err.message : null);
                 }
             }
             setLoading(false);
@@ -228,51 +255,47 @@ export default function TestSimulationPage() {
     const doSubmit = async () => {
         if (submitted) return;
         setSubmitted(true);
-        setSaving(true);
+        const elapsed = Math.round((Date.now() - startTime) / 1000);
+        durationRef.current = `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
+        await markTest();
+    };
 
-        if (user) {
-            const result = getScore();
-            const elapsed = Math.round((Date.now() - startTime) / 1000);
-            const m = Math.floor(elapsed / 60);
-            const s = elapsed % 60;
-            const durationStr = `${m}m ${s}s`;
-
-            const subjects = [...new Set(questions.map(q => q.subject))];
-
-            try {
-                const { id: testResultId } = await saveTestResult(supabase, {
-                    user_id: user.id,
-                    name: testName,
-                    duration: durationStr,
-                    mode: testMode,
-                    total_questions: questions.length,
-                    correct: result.correct,
-                    incorrect: result.incorrect,
-                    unanswered: result.unanswered,
-                    score: result.score,
-                    max_score: result.maxScore,
-                    subjects,
-                    source: 'mixed',
-                });
-
-                if (testResultId) {
-                    const testAnswers = questions.map((q, i) => ({
-                        test_result_id: testResultId,
-                        question_id: q.id,
-                        selected_answer: answers[i] ?? null,
-                        is_correct: answers[i] !== undefined && answers[i] !== null ? answers[i] === q.correct_answer : null,
-                        position: i,
-                    }));
-                    await saveTestAnswers(supabase, testAnswers);
-                }
-                if (lessonIdRef.current) {
-                    await markTopicComplete(supabase, user.id, lessonIdRef.current);
-                }
-            } catch (err) {
-                console.error('Error saving test results:', err);
+    // The server marks the test and saves the result, then sends the answers
+    // and explanations for the review. Safe to retry: a test is marked once.
+    const markTest = async () => {
+        setSubmitError(null);
+        try {
+            if (!sessionIdRef.current) throw new Error('This test can’t be found. Start it again.');
+            const marked = await submitTest(supabase, {
+                sessionId: sessionIdRef.current,
+                answers: questions.map((_, i) => answers[i] ?? null),
+                name: testName,
+                duration: durationRef.current,
+                mode: testMode,
+            });
+            applyOutcome(marked);
+            if (user && lessonIdRef.current) {
+                await markTopicComplete(supabase, user.id, lessonIdRef.current);
             }
+        } catch (err) {
+            console.error('Error submitting test:', err);
+            setSubmitError(err instanceof Error ? err.message : 'Your test couldn’t be marked.');
         }
-        setSaving(false);
+    };
+
+    const applyOutcome = (o: TestOutcome) => {
+        const key = new Map(o.key.map(k => [k.id, k]));
+        // A question deleted from the bank while the test was open isn't
+        // marked, so it leaves the review too (answers, flags, notes follow).
+        const kept = questions.flatMap((q, i) => key.has(q.id) ? [{ q, i }] : []);
+        if (kept.length !== questions.length) {
+            const remap = <T,>(state: Record<number, T>) => Object.fromEntries(kept.map(({ i }, j) => [j, state[i]]));
+            setAnswers(remap(answers));
+            setMarked(remap(marked));
+            setNotes(remap(notes));
+        }
+        setQuestions(kept.map(({ q }) => ({ ...q, ...key.get(q.id) })));
+        setOutcome({ correct: o.correct, incorrect: o.incorrect, unanswered: o.unanswered, score: o.score, maxScore: o.maxScore });
     };
 
     const handleSubmit = () => {
@@ -314,19 +337,8 @@ export default function TestSimulationPage() {
         setReviewing(true);
     };
 
-    const getScore = () => {
-        let correct = 0, incorrect = 0, unanswered = 0;
-        questions.forEach((q, i) => {
-            if (answers[i] === undefined || answers[i] === null) unanswered++;
-            else if (answers[i] === q.correct_answer) correct++;
-            else incorrect++;
-        });
-        const score = correct * 1.5 - incorrect * 0.4;
-        return { correct, incorrect, unanswered, score, maxScore: questions.length * 1.5 };
-    };
-
     const getQuestionStatus = (i: number) => {
-        if (submitted) {
+        if (outcome) {
             if (answers[i] === undefined || answers[i] === null) return 'unanswered';
             return answers[i] === questions[i].correct_answer ? 'correct' : 'incorrect';
         }
@@ -367,7 +379,7 @@ export default function TestSimulationPage() {
                 ) : (
                     <>
                         <h2>No questions available</h2>
-                        <p className="text-secondary">Try adjusting your filters or add more questions to the database.</p>
+                        <p className="text-secondary">{loadError || 'Try adjusting your filters or add more questions to the database.'}</p>
                         <button className="btn btn-primary" onClick={() => router.push('/create-test')}>Back to Create Test</button>
                     </>
                 )}
@@ -376,7 +388,35 @@ export default function TestSimulationPage() {
     }
 
     const q = questions[currentQ];
-    const result = submitted ? getScore() : null;
+    const result = outcome;
+
+    // Submitted, waiting for the server to mark it (or marking failed).
+    if (submitted && !result) {
+        return (
+            <div className="test-results-page">
+                <div className="test-results-card animate-scale-in" style={{ textAlign: 'center' }}>
+                    {submitError ? (
+                        <>
+                            <h1 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                                Your test couldn’t be marked
+                            </h1>
+                            <p className="text-secondary" style={{ marginBottom: 'var(--space-6)' }}>
+                                {submitError} Your answers are still here: check your connection and try again.
+                            </p>
+                            <button className="btn btn-primary btn-lg" onClick={markTest}>
+                                <Send size={18} /> Try again
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <Loader2 size={32} style={{ animation: 'spin 1s linear infinite', color: 'var(--text-tertiary)', margin: '0 auto var(--space-4)' }} />
+                            <p className="text-secondary">Marking your test…</p>
+                        </>
+                    )}
+                </div>
+            </div>
+        );
+    }
 
     if (submitted && result && !reviewing) {
         return (
@@ -388,7 +428,7 @@ export default function TestSimulationPage() {
                     <p style={{ textAlign: 'center', color: 'var(--text-secondary)', marginBottom: 'var(--space-8)' }}>
                         {pastDate
                             ? `Taken ${new Date(pastDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
-                            : saving ? 'Saving your results...' : 'Here are your results'}
+                            : 'Here are your results'}
                     </p>
 
                     <div className="results-score-circle">

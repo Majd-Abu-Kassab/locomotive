@@ -160,45 +160,31 @@ export async function getCourse(supabase: SupabaseClient, courseId: string, user
     return courses.find(c => c.id === courseId) || null;
 }
 
-// ===== QUESTIONS =====
-export async function getQuestions(supabase: SupabaseClient, filters?: {
-    subjects?: string[];
-    difficulty?: string;
-    source?: string;
-    lessonId?: string;
-    limit?: number;
-}, signal?: AbortSignal): Promise<QuestionRow[]> {
-    let query = supabase.from('questions').select('*');
+// ===== QUESTIONS IN TESTS =====
+// Students never read the questions table (supabase/secure-questions.sql).
+// The server hands out a test's questions without the answers, marks the
+// test when it's submitted, and only then returns the answers.
 
-    if (filters?.lessonId) {
-        query = query.eq('lesson_id', filters.lessonId);
-    }
+/** A question as a student gets it: the answer and explanation come after submitting. */
+export type TestQuestion = Omit<QuestionRow, 'correct_answer' | 'explanation'>
+    & Partial<Pick<QuestionRow, 'correct_answer' | 'explanation'>>;
 
-    if (filters?.subjects && filters.subjects.length > 0) {
-        query = query.in('subject', filters.subjects);
-    }
-    if (filters?.difficulty && filters.difficulty !== 'all') {
-        query = query.eq('difficulty', filters.difficulty);
-    }
-    if (filters?.source && filters.source !== 'all') {
-        query = query.eq('source', filters.source);
-    }
-    if (filters?.limit) {
-        query = query.limit(filters.limit);
-    }
+/** A test the server has handed out; sessionId is null when it had no questions. */
+export interface StartedTest {
+    sessionId: string | null;
+    questions: TestQuestion[];
+}
 
-    const { data, error } = await query.abortSignal(signal!);
-    if (error) {
-        throwIfAborted(error, signal);
-        console.error('Error fetching questions:', error);
-        return [];
-    }
+/** Options are stored as JSON text. */
+function parseOptions<T extends { options: unknown }>(q: T): T {
+    return typeof q.options === 'string' ? { ...q, options: JSON.parse(q.options) } : q;
+}
 
-    // Parse options from JSON
-    return (data || []).map(q => ({
-        ...q,
-        options: typeof q.options === 'string' ? JSON.parse(q.options) : q.options,
-    }));
+/** The questions placed in a course quiz, if the student may open it. */
+export async function startQuiz(supabase: SupabaseClient, lessonId: string): Promise<StartedTest> {
+    const { data, error } = await supabase.rpc('start_quiz', { p_lesson_id: lessonId });
+    if (error) throw new Error(error.message);
+    return { sessionId: data.session_id, questions: (data.questions as TestQuestion[]).map(parseOptions) };
 }
 
 // ===== CREATE TEST: COURSE › SUBJECT › TOPIC =====
@@ -264,60 +250,76 @@ export interface QuestionPick {
     untaggedCourses: string[];
 }
 
-const PREMIUM_SOURCE = 'locomotive-original';
-
-/** PostgREST filter value in double quotes, so names with commas or brackets work. */
-const pgQuote = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-
 /**
  * A random set of questions for Create Test. `pick` null = every topic.
- * `matched` counts questions matching the filters before premium ones are
- * dropped, so the caller can tell "nothing matched" from "all premium".
+ * LOCOMOTIVE Original questions only come with a paid plan (the server
+ * decides). `matched` counts the matches before those are left out, so the
+ * caller can tell "nothing matched" from "all premium".
  */
-export async function drawQuestions(supabase: SupabaseClient, opts: {
+export async function startCustomTest(supabase: SupabaseClient, opts: {
     pick: QuestionPick | null;
     difficulty: string;
     source: string;
     count: number;
-    includePremium: boolean;
-}): Promise<{ questions: QuestionRow[]; matched: number }> {
-    const parts = opts.pick && [
-        ...opts.pick.courses.map(c => `subject.eq.${pgQuote(c)}`),
-        ...(opts.pick.topicIds.length ? [`topic_id.in.(${opts.pick.topicIds.join(',')})`] : []),
-        ...opts.pick.untaggedCourses.map(c => `and(subject.eq.${pgQuote(c)},topic_id.is.null)`),
-    ];
-    if (parts && parts.length === 0) return { questions: [], matched: 0 };
-
-    // Every matching id (light), then a random draw, then the full rows of the
-    // drawn ones. Paged because the API returns at most 1000 rows at a time.
-    const PAGE = 1000;
-    const pool: { id: string; source: string }[] = [];
-    for (let from = 0; ; from += PAGE) {
-        let q = supabase.from('questions').select('id, source');
-        if (parts) q = q.or(parts.join(','));
-        if (opts.difficulty !== 'all') q = q.eq('difficulty', opts.difficulty);
-        if (opts.source !== 'all') q = q.eq('source', opts.source);
-        const { data, error } = await q.order('id').range(from, from + PAGE - 1);
-        if (error) throw new Error(error.message);
-        pool.push(...data);
-        if (data.length < PAGE) break;
-    }
-
-    const eligible = opts.includePremium ? pool : pool.filter(q => q.source !== PREMIUM_SOURCE);
-    for (let i = eligible.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [eligible[i], eligible[j]] = [eligible[j], eligible[i]];
-    }
-    const ids = eligible.slice(0, opts.count).map(q => q.id);
-    if (ids.length === 0) return { questions: [], matched: pool.length };
-
-    const { data, error } = await supabase.from('questions').select('*').in('id', ids);
+}): Promise<StartedTest & { matched: number }> {
+    const { data, error } = await supabase.rpc('start_custom_test', {
+        p_all: opts.pick === null,
+        p_courses: opts.pick?.courses ?? null,
+        p_topic_ids: opts.pick?.topicIds ?? null,
+        p_untagged_courses: opts.pick?.untaggedCourses ?? null,
+        p_difficulty: opts.difficulty,
+        p_source: opts.source,
+        p_count: opts.count,
+    });
     if (error) throw new Error(error.message);
-    const byId = new Map((data ?? []).map(q => [q.id, {
-        ...q,
-        options: typeof q.options === 'string' ? JSON.parse(q.options) : q.options,
-    } as QuestionRow]));
-    return { questions: ids.flatMap(id => byId.get(id) ?? []), matched: pool.length };
+    return {
+        sessionId: data.session_id,
+        questions: (data.questions as TestQuestion[]).map(parseOptions),
+        matched: data.matched,
+    };
+}
+
+/** What submitting returns: the saved score and the answers. */
+export interface TestOutcome {
+    resultId: string;
+    correct: number;
+    incorrect: number;
+    unanswered: number;
+    score: number;
+    maxScore: number;
+    /** Each marked question's answer and explanation, in the test's order. */
+    key: { id: string; correct_answer: number; explanation: string }[];
+}
+
+/**
+ * Hands a test in: the server marks it, saves the result and returns the
+ * score with the answers. Sending the same test again returns the same result.
+ * answers[i] is the option picked for the i-th question (null = skipped).
+ */
+export async function submitTest(supabase: SupabaseClient, test: {
+    sessionId: string;
+    answers: (number | null)[];
+    name: string;
+    duration: string;
+    mode: 'timed' | 'untimed';
+}): Promise<TestOutcome> {
+    const { data, error } = await supabase.rpc('submit_test', {
+        p_session_id: test.sessionId,
+        p_answers: test.answers,
+        p_name: test.name,
+        p_duration: test.duration,
+        p_mode: test.mode,
+    });
+    if (error) throw new Error(error.message);
+    return {
+        resultId: data.result_id,
+        correct: data.correct,
+        incorrect: data.incorrect,
+        unanswered: data.unanswered,
+        score: Number(data.score),
+        maxScore: Number(data.max_score),
+        key: data.key,
+    };
 }
 
 // ===== TEST RESULTS =====
@@ -335,44 +337,6 @@ export async function getTestResults(supabase: SupabaseClient, userId: string, s
         return [];
     }
     return data || [];
-}
-
-export async function saveTestResult(supabase: SupabaseClient, result: {
-    user_id: string;
-    name: string;
-    duration: string;
-    mode: 'timed' | 'untimed';
-    total_questions: number;
-    correct: number;
-    incorrect: number;
-    unanswered: number;
-    score: number;
-    max_score: number;
-    subjects: string[];
-    source: string;
-}): Promise<{ id: string | null; error: Error | null }> {
-    const { data, error } = await supabase
-        .from('test_results')
-        .insert(result)
-        .select('id')
-        .single();
-
-    return {
-        id: data?.id || null,
-        error: error ? new Error(error.message) : null,
-    };
-}
-
-export async function saveTestAnswers(supabase: SupabaseClient, answers: {
-    test_result_id: string;
-    question_id: string;
-    selected_answer: number | null;
-    is_correct: boolean | null;
-    /** Order the question appeared in, so the test can be reviewed in that order. */
-    position: number;
-}[]): Promise<{ error: Error | null }> {
-    const { error } = await supabase.from('test_answers').insert(answers);
-    return { error: error ? new Error(error.message) : null };
 }
 
 export async function renameTestResult(supabase: SupabaseClient, resultId: string, name: string): Promise<{ error: Error | null }> {
@@ -400,14 +364,11 @@ export async function getTestReview(supabase: SupabaseClient, resultId: string):
     ]);
     if (!result || !rows) return null;
 
-    const ids = rows.map(r => r.question_id);
-    const { data: qs } = ids.length
-        ? await supabase.from('questions').select('*').in('id', ids)
+    // The full questions (with answers) of the student's own test.
+    const { data: qs } = rows.length
+        ? await supabase.rpc('test_review_questions', { p_result_id: resultId })
         : { data: [] };
-    const byId = new Map((qs || []).map(q => [q.id, {
-        ...q,
-        options: typeof q.options === 'string' ? JSON.parse(q.options) : q.options,
-    } as QuestionRow]));
+    const byId = new Map(((qs || []) as QuestionRow[]).map(q => [q.id, parseOptions(q)]));
 
     const questions: QuestionRow[] = [];
     const answers: (number | null)[] = [];

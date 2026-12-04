@@ -7,7 +7,7 @@ import { Clock, Infinity, Check, ArrowRight, Loader2, Lock, ChevronDown } from '
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
-import { getQuestionTopicTree, drawQuestions, PickerCourse } from '@/lib/api';
+import { getQuestionTopicTree, startCustomTest, PickerCourse } from '@/lib/api';
 import { topicKey, untaggedKey, subjectKeys, courseKeys, pickFrom, pickLabel } from './topicPick';
 import './create-test.css';
 
@@ -40,6 +40,7 @@ export default function CreateTestPage() {
     const { getSignal } = useAbortController();
     // Admins get a preview privilege: they can access all questions (incl.
     // premium-sourced ones) regardless of plan, so they can QA content.
+    // Only shows the locks: the server applies the same rule when drawing.
     const isPaidPlan = !!profile?.admin_role || (!!profile?.plan && profile.plan !== 'free-trial');
     const [mode, setMode] = useState<'timed' | 'untimed'>('timed');
     const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -102,19 +103,18 @@ export default function CreateTestPage() {
         setStarting(true);
         setNotice(null);
         try {
-            const { questions: finalQuestions, matched } = await drawQuestions(supabase, {
+            // The server draws them, leaving out LOCOMOTIVE Original on free plans.
+            const { sessionId, questions: finalQuestions, matched } = await startCustomTest(supabase, {
                 pick: pickFrom(tree, selected),
                 difficulty,
                 source,
                 count: questionCount,
-                // Free plans don't get LOCOMOTIVE Original questions.
-                includePremium: isPaidPlan,
             });
 
             // Nothing to start — explain why instead of pushing the user to an
             // empty test page. If raw matches existed but the premium filter
             // removed them all, point to unlocking rather than "no questions".
-            if (finalQuestions.length === 0) {
+            if (!sessionId || finalQuestions.length === 0) {
                 setNotice(matched > 0
                     ? { text: 'These questions are premium — unlock this course to practice them.', upgrade: true }
                     : { text: 'No questions match these filters yet. Try different topics or difficulty.', upgrade: false });
@@ -123,6 +123,7 @@ export default function CreateTestPage() {
             }
 
             // Store questions in sessionStorage for the test page
+            sessionStorage.setItem('test_session_id', sessionId);
             sessionStorage.setItem('test_questions', JSON.stringify(finalQuestions));
             sessionStorage.setItem('test_mode', mode);
             sessionStorage.removeItem('test_lesson_id'); // a custom test isn't a lesson quiz
@@ -130,6 +131,7 @@ export default function CreateTestPage() {
             router.push('/test/custom');
         } catch (err) {
             console.error('Error starting test:', err);
+            setNotice({ text: err instanceof Error ? err.message : 'The test couldn’t start. Please try again.', upgrade: false });
         } finally {
             setStarting(false);
         }
