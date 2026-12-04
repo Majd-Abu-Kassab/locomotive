@@ -73,15 +73,20 @@ export default function FileLibrary({ lesson, refreshKey, onAttached, toast }: {
         return () => { cancelled = true; };
     }, [want]);
 
+    const lessonType = lesson?.type;
     const shown = useMemo(() => {
         const q = query.trim().toLowerCase();
-        return (files ?? []).filter(f => {
+        const matching = (files ?? []).filter(f => {
             if (filter === 'unused' ? f.usedIn.length > 0 : filter !== 'all' && f.kind !== filter) return false;
             if (!q) return true;
             return [f.name, f.folder, ...f.usedIn.flatMap(u => [u.lesson, u.module, u.course])]
                 .some(text => text.toLowerCase().includes(q));
         });
-    }, [files, query, filter]);
+        // With a topic chosen, the files it can use come first (newest first within each part).
+        if (!lessonType) return matching;
+        const fits = (f: LibraryFile) => !lessonFileMismatch(lessonType, f.kind);
+        return [...matching.filter(fits), ...matching.filter(f => !fits(f))];
+    }, [files, query, filter, lessonType]);
 
     const unused = (files ?? []).filter(f => f.usedIn.length === 0);
     const totalSize = (files ?? []).reduce((sum, f) => sum + f.size, 0);
@@ -127,6 +132,7 @@ export default function FileLibrary({ lesson, refreshKey, onAttached, toast }: {
             <p className="text-secondary text-sm" style={{ marginBottom: 'var(--space-2)' }}>
                 Every video, PDF and presentation you’ve uploaded. Use any of them in another topic, in any course, without uploading it again.
                 Files stay here when their topic is deleted or gets a different file; delete the ones you no longer need to free up space.
+                Only files no topic uses (marked <strong>Not used</strong>) have a delete button, so a lesson never loses its file.
             </p>
             <p className="text-xs text-secondary" style={{ marginBottom: 'var(--space-4)' }}>
                 Who can open a file depends on the topic: a file used in a free topic can be opened by anyone through that topic.
@@ -136,9 +142,14 @@ export default function FileLibrary({ lesson, refreshKey, onAttached, toast }: {
                 padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-sm)', marginBottom: 'var(--space-4)',
                 background: 'var(--bg-glass)', border: '1px solid var(--border-primary)',
             }}>
-                {lesson
-                    ? <>Choosing {lesson.type === 'video' ? 'a video' : lesson.type === 'pdf' ? 'a PDF or presentation' : 'a file'} for the topic <strong>{lesson.name}</strong>. Click <strong>Use in this topic</strong> on a file below.</>
-                    : <>To use a file, first choose a course and topic in <strong>Upload Content</strong> above.</>}
+                {!lesson
+                    ? <>To use a file, first choose a course and topic in <strong>Upload Content</strong> above.</>
+                    : lesson.type === 'quiz'
+                        ? <><strong>{lesson.name}</strong> is a quiz topic: quizzes show questions, not files. Choose a video or PDF topic to use a file.</>
+                        : <>Choosing {lesson.type === 'video' ? 'a video' : lesson.type === 'pdf' ? 'a PDF or presentation' : 'a file'} for the topic <strong>{lesson.name}</strong>.
+                            {lesson.type === 'video' && ' It’s a video topic, so only videos can go in it; they’re listed first.'}
+                            {lesson.type === 'pdf' && ' It’s a PDF topic, so only PDFs and presentations can go in it; they’re listed first.'}
+                            {' '}Click <strong>Use in this topic</strong> on a file below.</>}
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
@@ -221,6 +232,11 @@ export default function FileLibrary({ lesson, refreshKey, onAttached, toast }: {
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', marginLeft: 'auto' }}>
                                     {here ? (
                                         <span className="badge badge-success" style={{ fontSize: 10 }}>In this topic</span>
+                                    ) : mismatch ? (
+                                        // Says why, instead of a greyed-out button that only explains on hover.
+                                        <span className="text-xs text-secondary" title={mismatch} style={{ whiteSpace: 'nowrap' }}>
+                                            {lesson?.type === 'quiz' ? 'Quizzes don’t use files' : `Can’t go in a ${lesson?.type === 'video' ? 'video' : 'PDF'} topic`}
+                                        </span>
                                     ) : (
                                         <button
                                             className="btn btn-primary btn-sm"

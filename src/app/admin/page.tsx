@@ -122,6 +122,25 @@ function TopicSelect({ courseId, subjects, topics, value, onChange, id }: {
 }
 
 /** A subject or topic name with a question count, rename in place, and delete. */
+/**
+ * Ways to answer a support message, each with the reply filled in. A mailto:
+ * link only works where a mail app is set up: on a Mac without one it opened
+ * a blank page. So Gmail and Outlook on the web are offered too.
+ */
+function supportReplyLinks(m: SupportMessageRow) {
+    const e = encodeURIComponent;
+    const subject = /^re:/i.test(m.subject.trim()) ? m.subject : `Re: ${m.subject}`;
+    const original = m.message.length > 1500 ? `${m.message.slice(0, 1500)}…` : m.message;
+    const body = `Hi ${m.first_name?.trim() || 'there'},\n\n\n\n---\n`
+        + `On ${new Date(m.created_at).toLocaleString()}, ${m.email} wrote:\n`
+        + original.split('\n').map(line => `> ${line}`).join('\n');
+    return {
+        gmail: `https://mail.google.com/mail/?view=cm&fs=1&to=${e(m.email)}&su=${e(subject)}&body=${e(body)}`,
+        outlook: `https://outlook.office.com/mail/deeplink/compose?to=${e(m.email)}&subject=${e(subject)}&body=${e(body)}`,
+        mailApp: `mailto:${m.email}?subject=${e(subject)}&body=${e(body)}`,
+    };
+}
+
 function TaxonomyRow({ name, count, onRename, onDelete, strong, handle }: {
     name: string;
     count: number;
@@ -375,6 +394,8 @@ export default function AdminPage() {
     const [supportMessages, setSupportMessages] = useState<SupportMessageRow[]>([]);
     const [supportFilter, setSupportFilter] = useState<'open' | 'all'>('open');
     const [updatingSupportId, setUpdatingSupportId] = useState<string | null>(null);
+    /** The message whose reply options are open. */
+    const [replyMenuFor, setReplyMenuFor] = useState<string | null>(null);
 
     // Role-based permissions
     const userRole = profile?.admin_role as AdminRole | null;
@@ -2710,9 +2731,13 @@ export default function AdminPage() {
                                             <div className="text-xs text-secondary" style={{ marginBottom: 'var(--space-3)' }}>{m.email}</div>
                                             <p style={{ fontSize: 'var(--fs-sm)', whiteSpace: 'pre-wrap', marginBottom: 'var(--space-4)' }}>{m.message}</p>
                                             <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                                                <a className="btn btn-secondary btn-sm" href={`mailto:${m.email}?subject=${encodeURIComponent('Re: ' + m.subject)}`}>
+                                                <button
+                                                    className={`btn btn-sm ${replyMenuFor === m.id ? 'btn-primary' : 'btn-secondary'}`}
+                                                    onClick={() => setReplyMenuFor(replyMenuFor === m.id ? null : m.id)}
+                                                    aria-expanded={replyMenuFor === m.id}
+                                                >
                                                     <Mail size={14} /> Reply
-                                                </a>
+                                                </button>
                                                 <button
                                                     className={`btn btn-sm ${m.status === 'open' ? 'btn-primary' : 'btn-ghost'}`}
                                                     disabled={updatingSupportId === m.id}
@@ -2729,6 +2754,32 @@ export default function AdminPage() {
                                                     {updatingSupportId === m.id ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : (m.status === 'open' ? <><CheckCircle size={14} /> Mark resolved</> : 'Reopen')}
                                                 </button>
                                             </div>
+                                            {replyMenuFor === m.id && (() => {
+                                                const links = supportReplyLinks(m);
+                                                const close = () => setReplyMenuFor(null);
+                                                return (
+                                                    <div style={{ marginTop: 'var(--space-3)', padding: 'var(--space-3)', border: '1px solid var(--border-primary)', borderRadius: 'var(--radius-md)', background: 'var(--bg-glass)' }}>
+                                                        <div className="text-xs text-secondary" style={{ marginBottom: 'var(--space-2)' }}>Reply to {m.email} with:</div>
+                                                        <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                                                            <a className="btn btn-secondary btn-sm" href={links.gmail} target="_blank" rel="noopener noreferrer" onClick={close}>Gmail</a>
+                                                            <a className="btn btn-secondary btn-sm" href={links.outlook} target="_blank" rel="noopener noreferrer" onClick={close}>Outlook (web)</a>
+                                                            <a className="btn btn-secondary btn-sm" href={links.mailApp} onClick={close}>Mail app</a>
+                                                            <button
+                                                                className="btn btn-ghost btn-sm"
+                                                                onClick={() => navigator.clipboard.writeText(m.email).then(
+                                                                    () => { addToast(`Copied ${m.email}`, 'success'); close(); },
+                                                                    () => addToast('Couldn’t copy. Select the email address above instead.', 'error'),
+                                                                )}
+                                                            >
+                                                                Copy address
+                                                            </button>
+                                                        </div>
+                                                        <div className="text-xs text-secondary" style={{ marginTop: 'var(--space-2)' }}>
+                                                            Gmail and Outlook open in a new tab with the reply started. <strong>Mail app</strong> uses this computer’s email program (e.g. Outlook on Windows), if one is set up.
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })()}
                                         </div>
                                     );
                                 })}
