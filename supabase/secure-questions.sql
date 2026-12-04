@@ -18,6 +18,10 @@
 --   * test_review_questions returns the full questions of a student's own
 --     past test, for Previous Tests.
 --   * Students can no longer write test results or change their own plan.
+--
+-- 2026-12-04, after both steps: Create Test leaves out paid courses (any
+-- course with a section to buy), for everyone, admins included. Re-run this
+-- file to apply it.
 -- ============================================
 
 -- ===== 1. The tests the server has handed out =====
@@ -78,6 +82,22 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
         WHERE id = p_user AND plan IS NOT NULL AND plan <> '' AND plan <> 'free-trial'
     );
 $$;
+
+-- Paid courses never show up in Create Test, for now (client, 2026-12-04).
+-- A course is paid when it has a section to buy, the same sections that lock
+-- its lessons. Questions belong to the course named in their subject.
+-- Callable by anyone: whether a course is paid isn't a secret, and the
+-- counts view below needs it.
+CREATE OR REPLACE FUNCTION public.in_paid_course(p_subject text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.courses c
+        JOIN public.course_sections s ON s.course_id = c.id
+        WHERE c.name = p_subject
+    );
+$$;
+GRANT EXECUTE ON FUNCTION public.in_paid_course(text) TO anon, authenticated;
 
 -- The correct answers and explanations of a marked test, in its order.
 CREATE OR REPLACE FUNCTION public.test_answer_key(p_result_id uuid)
@@ -167,8 +187,9 @@ END;
 $$;
 
 -- Create Test: a random draw from the chosen courses, topics and untagged
--- course questions (p_all = every question), with the filters. LOCOMOTIVE
--- Original questions only for has_premium_questions. Returns
+-- course questions (p_all = every question), with the filters, never from a
+-- paid course (in_paid_course). LOCOMOTIVE Original questions only for
+-- has_premium_questions. Returns
 -- { session_id, questions, matched }; matched counts the matches before
 -- premium ones are left out, so the page can tell "nothing matched" from
 -- "all premium".
@@ -203,6 +224,7 @@ BEGIN
                OR (q.topic_id IS NULL AND q.subject = ANY (coalesce(p_untagged_courses, '{}'))))
           AND (coalesce(p_difficulty, 'all') = 'all' OR q.difficulty = p_difficulty)
           AND (coalesce(p_source, 'all') = 'all' OR q.source = p_source)
+          AND NOT public.in_paid_course(q.subject)
     ),
     drawn AS (
         SELECT id FROM matching
@@ -344,3 +366,18 @@ CREATE TRIGGER trg_prevent_plan_self_change
     BEFORE UPDATE OF plan ON public.profiles
     FOR EACH ROW
     EXECUTE FUNCTION public.prevent_plan_self_change();
+
+
+-- ===== 7. Create Test's question counts =====
+-- One row per course and topic (topic_id null = the course's untagged
+-- questions), for the questions Create Test can draw: paid courses are left
+-- out, so they drop off its list. Runs with its owner's rights, since students
+-- can't read the questions table (it only exposes counts).
+CREATE OR REPLACE VIEW public.question_topic_counts
+WITH (security_invoker = false) AS
+SELECT subject AS course_name, topic_id, count(*)::int AS questions
+FROM public.questions
+WHERE NOT public.in_paid_course(subject)
+GROUP BY subject, topic_id;
+
+GRANT SELECT ON public.question_topic_counts TO anon, authenticated;

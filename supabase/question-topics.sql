@@ -59,9 +59,11 @@ CREATE POLICY "Admins can manage question topics" ON public.question_topics FOR 
 
 -- ===== 3. Question counts for the Create Test picker =====
 -- One row per course and topic; topic_id null = the course's untagged
--- questions. Runs with the reader's permissions (questions are public).
+-- questions. Runs with its owner's rights: students can't read the questions
+-- table (secure-questions.sql). That file replaces this view with one that
+-- leaves out paid courses, so re-run it after this one.
 CREATE OR REPLACE VIEW public.question_topic_counts
-WITH (security_invoker = true) AS
+WITH (security_invoker = false) AS
 SELECT subject AS course_name, topic_id, count(*)::int AS questions
 FROM public.questions
 GROUP BY subject, topic_id;

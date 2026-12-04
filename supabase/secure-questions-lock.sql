@@ -12,7 +12,8 @@
 DROP POLICY IF EXISTS "Questions are publicly readable" ON public.questions;
 
 -- Create Test still shows how many questions each topic has: the counts view
--- now runs with its owner's rights (it only exposes counts).
+-- runs with its owner's rights (it only exposes counts; secure-questions.sql
+-- defines it).
 ALTER VIEW public.question_topic_counts SET (security_invoker = false);
 GRANT SELECT ON public.question_topic_counts TO anon, authenticated;
 

@@ -202,7 +202,11 @@ export interface PickerCourse {
     untagged: number | null;
 }
 
-/** Courses with their subjects and topics, leaving out anything with no questions. */
+/**
+ * Courses with their subjects and topics, leaving out anything with no
+ * questions. The counts only cover what Create Test can draw, so paid
+ * courses drop out here too (supabase/secure-questions.sql).
+ */
 export async function getQuestionTopicTree(supabase: SupabaseClient, signal?: AbortSignal): Promise<PickerCourse[]> {
     const [courses, subjects, topics, counts] = await Promise.all([
         supabase.from('courses').select('id, name, icon, color').order('sort_order').abortSignal(signal!),
