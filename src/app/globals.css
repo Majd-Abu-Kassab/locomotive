@@ -1121,3 +1121,26 @@ tr:hover td {
     display: none !important;
   }
 }
+/* ===== Drag to reorder (admin; src/components/admin/useDragReorder.tsx) ===== */
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 4px 2px;
+  cursor: grab;
+  color: var(--text-tertiary);
+}
+.drag-handle:hover { color: var(--text-secondary); }
+.drag-handle:active { cursor: grabbing; }
+.drag-source { opacity: 0.4; }
+/* The line where the dragged item will land. */
+.drop-before { box-shadow: 0 -3px 0 0 var(--brand-accent); }
+.drop-after { box-shadow: 0 3px 0 0 var(--brand-accent); }
+tr.drop-before > td { box-shadow: inset 0 3px 0 0 var(--brand-accent); }
+tr.drop-after > td { box-shadow: inset 0 -3px 0 0 var(--brand-accent); }
+/* Dropping on a heading: into that group. */
+.drop-into {
+  outline: 2px dashed var(--brand-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}

@@ -11,7 +11,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
-import { getCourse, getCourseSections, CourseWithModules, CourseSection } from '@/lib/api';
+import { getCourse, getCourseSections, groupLessonsBySubject, CourseWithModules, CourseSection } from '@/lib/api';
 import { decodeParam } from '@/lib/params';
 
 const lessonTypeIcon: Record<string, React.ReactNode> = {
@@ -266,34 +266,55 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
                                 {/* Topics (only when unlocked and expanded) */}
                                 {!locked && isExpanded && (
                                     <div className="accordion-content">
-                                        {module.topics.map(topic => (
-                                            <Link
-                                                href={`/courses/${courseId}/${topic.id}`}
-                                                key={topic.id}
-                                                className="course-topic-row"
-                                                style={{
-                                                    display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
-                                                    padding: 'var(--space-3) var(--space-4)',
-                                                    borderRadius: 'var(--radius-md)',
-                                                    color: 'var(--text-primary)', textDecoration: 'none',
-                                                    transition: 'background var(--transition-fast)',
-                                                    marginBottom: 'var(--space-1)',
-                                                }}
-                                                onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-glass-hover)')}
-                                                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-                                            >
-                                                {topic.completed ? (
-                                                    <CheckCircle2 size={18} style={{ color: 'var(--color-success)' }} />
-                                                ) : (
-                                                    <Circle size={18} style={{ color: 'var(--text-tertiary)' }} />
+                                        {groupLessonsBySubject(module.topics, course.subjects).map(group => (
+                                            <div key={group.subject?.id ?? 'none'}>
+                                                {/* Lessons with no subject come first, without a heading. */}
+                                                {group.subject && (
+                                                    <div style={{
+                                                        display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
+                                                        padding: 'var(--space-3) var(--space-4) var(--space-1)',
+                                                        fontSize: 'var(--fs-xs)', fontWeight: 700, letterSpacing: '0.05em',
+                                                        textTransform: 'uppercase', color: 'var(--text-secondary)',
+                                                    }}>
+                                                        {group.subject.name}
+                                                        <span style={{ fontWeight: 500, color: 'var(--text-tertiary)' }}>
+                                                            {group.topics.filter(t => t.completed).length}/{group.topics.length}
+                                                        </span>
+                                                    </div>
                                                 )}
-                                                <span style={{ flex: 1 }}>{topic.name}</span>
-                                                <span className="course-lesson-type" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', color: 'var(--text-tertiary)', fontSize: 'var(--fs-xs)' }}>
-                                                    {lessonTypeIcon[topic.lesson_type]}
-                                                    {lessonTypeLabel[topic.lesson_type]}
-                                                </span>
-                                                <span className="badge badge-accent">{topic.question_count}q</span>
-                                            </Link>
+                                                {group.topics.map(topic => (
+                                                    <Link
+                                                        href={`/courses/${courseId}/${topic.id}`}
+                                                        key={topic.id}
+                                                        className="course-topic-row"
+                                                        style={{
+                                                            display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+                                                            padding: 'var(--space-3) var(--space-4)',
+                                                            borderRadius: 'var(--radius-md)',
+                                                            color: 'var(--text-primary)', textDecoration: 'none',
+                                                            transition: 'background var(--transition-fast)',
+                                                            marginBottom: 'var(--space-1)',
+                                                        }}
+                                                        onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-glass-hover)')}
+                                                        onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                                                    >
+                                                        {topic.completed ? (
+                                                            <CheckCircle2 size={18} style={{ color: 'var(--color-success)' }} />
+                                                        ) : (
+                                                            <Circle size={18} style={{ color: 'var(--text-tertiary)' }} />
+                                                        )}
+                                                        <span style={{ flex: 1 }}>{topic.name}</span>
+                                                        <span className="course-lesson-type" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', color: 'var(--text-tertiary)', fontSize: 'var(--fs-xs)' }}>
+                                                            {lessonTypeIcon[topic.lesson_type]}
+                                                            {lessonTypeLabel[topic.lesson_type]}
+                                                        </span>
+                                                        {/* Only quizzes have questions. */}
+                                                        {topic.lesson_type === 'quiz' && (
+                                                            <span className="badge badge-accent">{topic.question_count}q</span>
+                                                        )}
+                                                    </Link>
+                                                ))}
+                                            </div>
                                         ))}
                                     </div>
                                 )}

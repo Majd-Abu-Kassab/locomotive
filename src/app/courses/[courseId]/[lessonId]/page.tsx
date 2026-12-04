@@ -15,6 +15,7 @@ import { getCourse, getCourseSections, startQuiz, markTopicComplete, markTopicIn
 import { decodeParam } from '@/lib/params';
 import { LessonVideo, LessonFile, LessonDownloadButton } from '@/components/LessonMedia';
 import PdfViewer from '@/components/PdfViewer';
+import { RichTextPreview } from '@/components/RichTextEditor';
 
 export default function LessonPage({ params }: { params: Promise<{ courseId: string; lessonId: string }> }) {
     const resolved = use(params);
@@ -194,6 +195,7 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
     };
 
     const config = lessonTypeConfig[topic.lesson_type];
+    const subjectName = course.subjects.find(s => s.id === topic.subject_id)?.name;
 
     return (
         <AppLayout>
@@ -210,6 +212,7 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
                 {/* Header */}
                 <div style={{ marginBottom: 'var(--space-2)' }}>
                     <span className="badge badge-accent">{moduleName}</span>
+                    {subjectName && <span className="badge badge-success" style={{ marginLeft: 'var(--space-2)' }}>{subjectName}</span>}
                     <span className="badge" style={{ marginLeft: 'var(--space-2)', background: `${course.color}22`, color: course.color }}>
                         {config.icon} {config.label}
                     </span>
@@ -224,8 +227,12 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
                 </h1>
 
                 <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', marginBottom: 'var(--space-6)', fontSize: 'var(--fs-sm)', color: 'var(--text-secondary)' }}>
-                    <span>{topic.question_count} questions</span>
-                    <span>•</span>
+                    {topic.lesson_type === 'quiz' && (
+                        <>
+                            <span>{topic.question_count} questions</span>
+                            <span>•</span>
+                        </>
+                    )}
                     <button
                         onClick={handleToggleComplete}
                         disabled={completing}
@@ -416,6 +423,18 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
                                     )}
                                 </>
                             )}
+                        </div>
+                    </div>
+                )}
+
+                {/* Optional description, set by an admin on the topic */}
+                {topic.description?.trim() && (
+                    <div className="card" style={{ marginBottom: 'var(--space-6)', padding: 'var(--space-5)' }}>
+                        <h2 style={{ fontSize: 'var(--fs-md)', fontWeight: 600, marginBottom: 'var(--space-3)' }}>
+                            About this {topic.lesson_type === 'video' ? 'video' : 'lesson'}
+                        </h2>
+                        <div style={{ color: 'var(--text-secondary)', lineHeight: 1.7 }}>
+                            <RichTextPreview text={topic.description} />
                         </div>
                     </div>
                 )}

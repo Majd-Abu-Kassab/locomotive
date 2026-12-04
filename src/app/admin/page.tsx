@@ -8,7 +8,7 @@ import {
     AlertTriangle, Layers, Users, CreditCard, Tag, CheckCircle, XCircle,
     Gift, BarChart2, TrendingUp, TrendingDown, Activity, Award,
     Upload, FileText, Image as ImageIcon, Shield, UserCog, Search, Crown,
-    ArrowLeft, FolderTree, Video, FileQuestion, Bell, Send, MessageSquare, Mail, Tags, Check
+    ArrowLeft, FolderTree, Video, FileQuestion, Bell, Send, MessageSquare, Mail, Tags, Check, GripVertical
 } from 'lucide-react';
 import { RichTextToolbar, RichTextPreview } from '@/components/RichTextEditor';
 import { useAuth } from '@/contexts/AuthContext';
@@ -19,8 +19,9 @@ import { toRichText, toPlainText } from '@/lib/richText';
 import { bunnyConfigured, uploadLessonVideo, VIDEO_EXTENSIONS } from '@/lib/bunnyUpload';
 import { contentTypeFor, lessonFileMismatch } from '@/lib/courseContent';
 import FileLibrary from '@/components/admin/FileLibrary';
+import { useDragReorder, moveItem, type DropSpot } from '@/components/admin/useDragReorder';
 import {
-    getCourses, getAllQuestions,
+    getCourses, getAllQuestions, groupLessonsBySubject, adminSaveOrder,
     adminSaveCourse, adminDeleteCourse,
     adminSaveQuestion, adminDeleteQuestion, adminBulkImportQuestions, adminMoveQuestions, adminDeleteQuestions,
     getQuestionTaxonomy, adminSaveQuestionSubject, adminDeleteQuestionSubject, adminSaveQuestionTopic, adminDeleteQuestionTopic,
@@ -121,12 +122,14 @@ function TopicSelect({ courseId, subjects, topics, value, onChange, id }: {
 }
 
 /** A subject or topic name with a question count, rename in place, and delete. */
-function TaxonomyRow({ name, count, onRename, onDelete, strong }: {
+function TaxonomyRow({ name, count, onRename, onDelete, strong, handle }: {
     name: string;
     count: number;
     onRename: (name: string) => Promise<boolean>;
     onDelete: () => void;
     strong?: boolean;
+    /** A drag handle to reorder the row. */
+    handle?: React.ReactNode;
 }) {
     const [editing, setEditing] = useState(false);
     const [value, setValue] = useState(name);
@@ -151,6 +154,7 @@ function TaxonomyRow({ name, count, onRename, onDelete, strong }: {
     }
     return (
         <div style={TAX_ROW}>
+            {handle}
             <span style={{ fontWeight: strong ? 600 : 400, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{name}</span>
             <span className="text-xs text-secondary" style={{ whiteSpace: 'nowrap' }}>{count} question{count === 1 ? '' : 's'}</span>
             <button className="btn btn-ghost btn-sm" style={{ padding: 4 }} onClick={() => { setValue(name); setEditing(true); }} aria-label={`Rename ${name}`}><Edit3 size={14} /></button>
@@ -287,6 +291,7 @@ export default function AdminPage() {
     const [questionFilter, setQuestionFilter] = useState('');
     const stemRef = useRef<HTMLTextAreaElement>(null);
     const explanationRef = useRef<HTMLTextAreaElement>(null);
+    const topicDescriptionRef = useRef<HTMLTextAreaElement>(null);
 
     // JSON import — questions are tied to a course by picking it here. The
     // chosen course name becomes both the subject (how questions link to a
@@ -510,6 +515,9 @@ export default function AdminPage() {
         return () => window.removeEventListener('beforeunload', warn);
     }, [uploadingContent]);
 
+    // Drag to reorder courses, study blocks, subjects and topics.
+    const drag = useDragReorder();
+
     // Auth is still resolving (initial session/profile fetch) — don't judge
     // admin status yet, or we'll flash "Access Denied" on every load/expired
     // session before we actually know who the user is.
@@ -604,6 +612,94 @@ export default function AdminPage() {
         }
     };
 
+    // ===== DRAG TO REORDER =====
+    // Each drop shows the new order straight away, saves only the rows whose
+    // order changed, then reloads, so a failed save shows the real order.
+
+    const saveOrder = async (table: Parameters<typeof adminSaveOrder>[1], rows: Parameters<typeof adminSaveOrder>[2]) => {
+        if (rows.length === 0) return;
+        const { error } = await adminSaveOrder(supabase, table, rows);
+        if (error) addToast(`Couldn’t save the new order: ${error.message}`, 'error');
+    };
+
+    /** A list's new order after a drop, numbered from `first`, and the rows that changed. */
+    const reorder = <T extends { id: string; sort_order: number }>(list: T[], id: string, spot: DropSpot, first = 1) => {
+        const order = new Map(moveItem(list, id, spot.id, spot.after).map((x, i) => [x.id, first + i]));
+        const changed = list.filter(x => x.sort_order !== order.get(x.id)).map(x => ({ id: x.id, sort_order: order.get(x.id)! }));
+        return { order, changed };
+    };
+
+    // Courses count from 0, like a new course (sort order = number of courses).
+    const handleReorderCourses = async (id: string, spot: DropSpot) => {
+        const { order, changed } = reorder(courses, id, spot, 0);
+        setCourses(prev => prev.map(c => ({ ...c, sort_order: order.get(c.id) ?? c.sort_order })).sort((a, b) => a.sort_order - b.sort_order));
+        await saveOrder('courses', changed);
+        setCourses(await getCourses(supabase));
+    };
+
+    const handleReorderModules = async (course: CourseWithModules, id: string, spot: DropSpot) => {
+        const { order, changed } = reorder(course.modules, id, spot);
+        setCourses(prev => prev.map(c => c.id !== course.id ? c : {
+            ...c, modules: c.modules.map(m => ({ ...m, sort_order: order.get(m.id) ?? m.sort_order })).sort((a, b) => a.sort_order - b.sort_order),
+        }));
+        await saveOrder('modules', changed);
+        setCourses(await getCourses(supabase));
+    };
+
+    // Subjects have one order per course: it applies in every study block,
+    // the student course page and Create Test.
+    const handleReorderSubjects = async (courseId: string, id: string, spot: DropSpot) => {
+        const { order, changed } = reorder(qSubjects.filter(s => s.course_id === courseId), id, spot);
+        setQSubjects(prev => prev.map(s => ({ ...s, sort_order: order.get(s.id) ?? s.sort_order })).sort((a, b) => a.sort_order - b.sort_order));
+        await saveOrder('question_subjects', changed);
+        await reloadTaxonomy();
+    };
+
+    const handleReorderQTopics = async (subjectId: string, id: string, spot: DropSpot) => {
+        const { order, changed } = reorder(qTopics.filter(t => t.subject_id === subjectId), id, spot);
+        setQTopics(prev => prev.map(t => ({ ...t, sort_order: order.get(t.id) ?? t.sort_order })).sort((a, b) => a.sort_order - b.sort_order));
+        await saveOrder('question_topics', changed);
+        await reloadTaxonomy();
+    };
+
+    /**
+     * A topic dropped in its study block: before or after another topic (it
+     * joins that topic's subject), or on a subject heading (`into`: first in
+     * that subject; null = No subject). The block's topics are then numbered
+     * 1, 2, 3… in the order shown.
+     */
+    const handleDropTopic = async (course: CourseWithModules, mod: ModuleWithTopics, topicId: string, to: DropSpot | { into: string | null }) => {
+        const courseSubjects = qSubjects.filter(s => s.course_id === course.id);
+        const shown = groupLessonsBySubject(mod.topics, courseSubjects)
+            .flatMap(g => g.topics.map(t => ({ id: t.id, topic: t, subjectId: g.subject?.id ?? null })));
+        const dragged = shown.find(x => x.id === topicId);
+        if (!dragged) return;
+        let next: typeof shown;
+        if ('into' in to) {
+            next = shown.filter(x => x.id !== topicId);
+            const at = next.findIndex(x => x.subjectId === to.into);
+            next.splice(at === -1 ? next.length : at, 0, { ...dragged, subjectId: to.into });
+        } else {
+            const target = shown.find(x => x.id === to.id);
+            if (!target) return;
+            next = moveItem(shown, topicId, to.id, to.after)
+                .map(x => x.id === topicId ? { ...x, subjectId: target.subjectId } : x);
+        }
+        const subjectChanged = next.find(x => x.id === topicId)!.subjectId !== dragged.subjectId;
+        const rows = next.flatMap((x, i) => {
+            const moved = x.id === topicId && subjectChanged;
+            if (x.topic.sort_order === i + 1 && !moved) return [];
+            return [{ id: x.id, sort_order: i + 1, ...(moved ? { subject_id: x.subjectId } : {}) }];
+        });
+        setCourses(prev => prev.map(c => c.id !== course.id ? c : {
+            ...c, modules: c.modules.map(m => m.id !== mod.id ? m : {
+                ...m, topics: next.map((x, i) => ({ ...x.topic, sort_order: i + 1, subject_id: x.id === topicId ? x.subjectId : x.topic.subject_id })),
+            }),
+        }));
+        await saveOrder('topics', rows);
+        setCourses(await getCourses(supabase));
+    };
+
     // ===== TOPIC HANDLERS =====
     const handleSaveTopic = async () => {
         if (!editingTopic || !editingTopic.module_id || !editingTopic.name) return;
@@ -616,6 +712,8 @@ export default function AdminPage() {
             lesson_type: editingTopic.lesson_type || 'video',
             sort_order: editingTopic.sort_order || 0,
             allow_download: !!editingTopic.allow_download,
+            description: editingTopic.description?.trim() || null,
+            subject_id: editingTopic.subject_id || null,
         });
         if (error) { addToast(error.message, 'error'); } else {
             addToast('Topic saved', 'success');
@@ -841,13 +939,16 @@ export default function AdminPage() {
     const handleDeleteQSubject = async (subject: QuestionSubjectRow) => {
         const topicIds = new Set(qTopics.filter(t => t.subject_id === subject.id).map(t => t.id));
         const n = questions.filter(q => q.topic_id && topicIds.has(q.topic_id)).length;
+        const lessons = courses.flatMap(c => c.modules).flatMap(m => m.topics).filter(t => t.subject_id === subject.id).length;
         if (!confirm(`Delete the subject “${subject.name}” and its ${plural(topicIds.size, 'topic')}?`
-            + (n ? `\n\nIts ${plural(n)} stay in the course, without a topic.` : ''))) return;
+            + (n ? `\n\nIts ${plural(n)} stay in the course, without a topic.` : '')
+            + (lessons ? `\n\nIts ${plural(lessons, 'lesson')} stay in their study blocks, without a subject.` : ''))) return;
         const { error } = await adminDeleteQuestionSubject(supabase, subject.id);
         if (error) { addToast(error.message, 'error'); return; }
         setQuestions(prev => prev.map(q => q.topic_id && topicIds.has(q.topic_id) ? { ...q, topic_id: null } : q));
         if (questionScope === `subject:${subject.id}` || [...topicIds].some(id => questionScope === `topic:${id}`)) setQuestionScope('');
         await reloadTaxonomy();
+        if (lessons) setCourses(await getCourses(supabase));
         addToast(`Deleted ${subject.name}.`, 'success');
     };
 
@@ -1143,6 +1244,7 @@ export default function AdminPage() {
                         {managingCourseStructure ? (() => {
                             const course = courses.find(c => c.id === managingCourseStructure);
                             if (!course) return null;
+                            const courseSubjects = qSubjects.filter(s => s.course_id === course.id);
                             return (
                                 <div>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-6)' }}>
@@ -1152,10 +1254,21 @@ export default function AdminPage() {
                                         <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                             {course.icon} {course.name} Structure
                                         </h2>
-                                        <button className="btn btn-primary btn-sm" onClick={() => setEditingModule({ id: '', course_id: course.id, name: '', sort_order: (course.modules?.length || 0) + 1 })}>
-                                            <Plus size={14} /> Add Module
-                                        </button>
+                                        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                                            <button className="btn btn-secondary btn-sm" onClick={() => { setTaxonomyCourseId(course.id); setTaxonomyOpen(true); }}>
+                                                <Tags size={14} /> Subjects
+                                            </button>
+                                            <button className="btn btn-primary btn-sm" onClick={() => setEditingModule({ id: '', course_id: course.id, name: '', sort_order: (course.modules?.length || 0) + 1 })}>
+                                                <Plus size={14} /> Add Module
+                                            </button>
+                                        </div>
                                     </div>
+                                    <p className="text-xs text-secondary" style={{ marginTop: 'calc(-1 * var(--space-4))', marginBottom: 'var(--space-4)' }}>
+                                        Course › Study Block › Subject › Topic; students see the same order.
+                                        Drag the <GripVertical size={12} style={{ display: 'inline', verticalAlign: 'middle' }} /> handles to reorder study blocks, subjects and topics, or drag a topic under another subject (in the same study block).
+                                        You can also set a topic’s subject when you add or edit it.
+                                        {courseSubjects.length === 0 && <> {course.name} has no subjects yet: add them with <strong>Subjects</strong>.</>}
+                                    </p>
 
                                     {(!course.modules || course.modules.length === 0) ? (
                                         <div className="card" style={{ textAlign: 'center', padding: 'var(--space-8)', color: 'var(--text-tertiary)' }}>
@@ -1164,10 +1277,11 @@ export default function AdminPage() {
                                         </div>
                                     ) : (
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                                            {course.modules.sort((a, b) => a.sort_order - b.sort_order).map(mod => (
-                                                <div key={mod.id} className="card" style={{ padding: 'var(--space-4)' }}>
+                                            {course.modules.map(mod => (
+                                                <div key={mod.id} {...drag.target(['module'], mod.id, (d, spot) => handleReorderModules(course, d.id, spot), { className: 'card' })} style={{ padding: 'var(--space-4)' }}>
                                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-primary)', paddingBottom: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
                                                         <h3 style={{ fontSize: 'var(--fs-md)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                                            {drag.handle('module', mod.id, `Move ${mod.name}`)}
                                                             <FolderTree size={16} style={{ color: 'var(--brand-accent)' }} /> {mod.name}
                                                         </h3>
                                                         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
@@ -1182,26 +1296,54 @@ export default function AdminPage() {
                                                     {(!mod.topics || mod.topics.length === 0) ? (
                                                         <p className="text-secondary text-sm" style={{ padding: 'var(--space-2)', textAlign: 'center', fontStyle: 'italic' }}>No topics in this module yet.</p>
                                                     ) : (
-                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                                                            {mod.topics.sort((a, b) => a.sort_order - b.sort_order).map(topic => (
-                                                                <div key={topic.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-glass)', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-primary)' }}>
-                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                                                        {topic.lesson_type === 'video' ? <Video size={14} style={{ color: '#ef4444' }} /> : topic.lesson_type === 'pdf' ? <FileText size={14} style={{ color: '#7C6CF0' }} /> : <FileQuestion size={14} style={{ color: '#10b981' }} />}
-                                                                        <span style={{ fontWeight: 500, fontSize: 'var(--fs-sm)' }}>{topic.name}</span>
-                                                                        {topic.lesson_type === 'quiz' && <span className="badge badge-success" style={{ fontSize: 9 }}>{topic.question_count} Qs</span>}
-                                                                        {topic.content_url && <span className="badge badge-accent" style={{ fontSize: 9 }}>Content Uploaded</span>}
-                                                                        {topic.lesson_type === 'pdf' && topic.content_url && topic.content_type === 'pdf' && (
-                                                                            <span className={`badge ${topic.allow_download ? 'badge-success' : ''}`} style={{ fontSize: 9 }}>
-                                                                                {topic.allow_download ? 'Download allowed' : 'View only'}
-                                                                            </span>
+                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                                                            {groupLessonsBySubject(mod.topics, courseSubjects).map((group, _i, groups) => {
+                                                                const subject = group.subject;
+                                                                const topicKind = `topic:${mod.id}`;
+                                                                return (
+                                                                    // A subject's group: drop another subject on it to reorder subjects.
+                                                                    <div
+                                                                        key={subject?.id ?? 'none'}
+                                                                        {...(subject ? drag.target(['subject'], `${mod.id}:${subject.id}`, (d, spot) => handleReorderSubjects(course.id, d.id, { id: subject.id, after: spot.after })) : {})}
+                                                                        style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}
+                                                                    >
+                                                                        {/* A "No subject" heading only when the block also has subjects. Drop a topic on a heading to put it first in that subject. */}
+                                                                        {(subject || groups.length > 1) && (
+                                                                            <div
+                                                                                {...drag.target([topicKind], `into:${mod.id}:${subject?.id ?? 'none'}`, d => handleDropTopic(course, mod, d.id, { into: subject?.id ?? null }), { into: true })}
+                                                                                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', fontSize: 'var(--fs-xs)', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: subject ? 'var(--text-secondary)' : 'var(--color-warning)' }}
+                                                                            >
+                                                                                {subject && drag.handle('subject', subject.id, `Move ${subject.name}`)}
+                                                                                {subject?.name ?? 'No subject'} <span style={{ fontWeight: 500, color: 'var(--text-tertiary)' }}>· {group.topics.length}</span>
+                                                                            </div>
                                                                         )}
+                                                                        {group.topics.map(topic => (
+                                                                            <div
+                                                                                key={topic.id}
+                                                                                {...drag.target([topicKind], topic.id, (d, spot) => handleDropTopic(course, mod, d.id, spot))}
+                                                                                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-glass)', padding: 'var(--space-2) var(--space-4) var(--space-2) var(--space-2)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-primary)' }}
+                                                                            >
+                                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                                                                                    {drag.handle(topicKind, topic.id, `Move ${topic.name}`)}
+                                                                                    {topic.lesson_type === 'video' ? <Video size={14} style={{ color: '#ef4444' }} /> : topic.lesson_type === 'pdf' ? <FileText size={14} style={{ color: '#7C6CF0' }} /> : <FileQuestion size={14} style={{ color: '#10b981' }} />}
+                                                                                    <span style={{ fontWeight: 500, fontSize: 'var(--fs-sm)' }}>{topic.name}</span>
+                                                                                    {topic.lesson_type === 'quiz' && <span className="badge badge-success" style={{ fontSize: 9 }}>{topic.question_count} Qs</span>}
+                                                                                    {topic.content_url && <span className="badge badge-accent" style={{ fontSize: 9 }}>Content Uploaded</span>}
+                                                                                    {topic.lesson_type === 'pdf' && topic.content_url && topic.content_type === 'pdf' && (
+                                                                                        <span className={`badge ${topic.allow_download ? 'badge-success' : ''}`} style={{ fontSize: 9 }}>
+                                                                                            {topic.allow_download ? 'Download allowed' : 'View only'}
+                                                                                        </span>
+                                                                                    )}
+                                                                                </div>
+                                                                                <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
+                                                                                    <button className="btn btn-ghost btn-sm" style={{ padding: '4px' }} onClick={() => setEditingTopic(topic)}><Edit3 size={14} /></button>
+                                                                                    <button className="btn btn-ghost btn-sm" style={{ padding: '4px', color: 'var(--color-danger)' }} onClick={() => handleDeleteTopic(topic.id)}><Trash2 size={14} /></button>
+                                                                                </div>
+                                                                            </div>
+                                                                        ))}
                                                                     </div>
-                                                                    <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
-                                                                        <button className="btn btn-ghost btn-sm" style={{ padding: '4px' }} onClick={() => setEditingTopic(topic)}><Edit3 size={14} /></button>
-                                                                        <button className="btn btn-ghost btn-sm" style={{ padding: '4px', color: 'var(--color-danger)' }} onClick={() => handleDeleteTopic(topic.id)}><Trash2 size={14} /></button>
-                                                                    </div>
-                                                                </div>
-                                                            ))}
+                                                                );
+                                                            })}
                                                         </div>
                                                     )}
                                                 </div>
@@ -1212,7 +1354,10 @@ export default function AdminPage() {
                             );
                         })() : (
                             <>
-                                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 'var(--space-4)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
+                                    <span className="text-xs text-secondary">
+                                        Drag the <GripVertical size={12} style={{ display: 'inline', verticalAlign: 'middle' }} /> handles to change the order students see the courses in.
+                                    </span>
                                     <button className="btn btn-primary btn-sm" onClick={() => { setEditingCourseIsNew(true); setEditingCourse({ id: '', name: '', icon: '📚', color: '#6D5CE8', description: '', total_lessons: 0, total_questions: 0, sort_order: courses.length }); }}>
                                         <Plus size={14} /> Add Course
                                     </button>
@@ -1230,8 +1375,12 @@ export default function AdminPage() {
                                                 const lessonCount = course.modules.reduce((n, m) => n + m.topics.length, 0);
                                                 const questionCount = questions.filter(q => q.subject === course.name).length;
                                                 return (
-                                                <tr key={course.id}>
-                                                    <td>{course.icon}</td>
+                                                <tr key={course.id} {...drag.target(['course'], course.id, (d, spot) => handleReorderCourses(d.id, spot))}>
+                                                    <td>
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                                            {drag.handle('course', course.id, `Move ${course.name}`)}{course.icon}
+                                                        </span>
+                                                    </td>
                                                     <td style={{ fontWeight: 500 }}>{course.name}</td>
                                                     <td className="text-secondary text-xs">{course.id}</td>
                                                     <td>{lessonCount}</td>
@@ -2610,7 +2759,9 @@ export default function AdminPage() {
                             </div>
                             <p className="text-xs text-secondary" style={{ marginBottom: 'var(--space-4)' }}>
                                 Students pick from these in Create Test (Course › Subject › Topic); empty topics stay hidden from them.
-                                Deleting a subject or topic never deletes questions: they stay in the course without a topic.
+                                The subjects also group the lessons in each study block (Courses › Structure).
+                                Drag the <GripVertical size={12} style={{ display: 'inline', verticalAlign: 'middle' }} /> handles to reorder subjects, or topics within a subject.
+                                Deleting a subject or topic never deletes questions or lessons: questions stay in the course without a topic, lessons stay in their study block without a subject.
                                 {untagged > 0 && <> {plural(untagged)} in {course?.name} {untagged === 1 ? 'has' : 'have'} no topic yet.</>}
                             </p>
                             {course && (
@@ -2618,7 +2769,7 @@ export default function AdminPage() {
                                     {subjects.map(s => {
                                         const topics = qTopics.filter(t => t.subject_id === s.id);
                                         return (
-                                            <div key={s.id} style={{ border: '1px solid var(--border-primary)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                                            <div key={s.id} {...drag.target(['subject'], s.id, (d, spot) => handleReorderSubjects(course.id, d.id, spot))} style={{ border: '1px solid var(--border-primary)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', background: 'var(--bg-card)' }}>
                                                 <TaxonomyRow
                                                     key={`${s.id}:${s.name}`}
                                                     strong
@@ -2626,17 +2777,20 @@ export default function AdminPage() {
                                                     count={countFor(topics.map(t => t.id))}
                                                     onRename={name => handleSaveQSubject({ id: s.id, course_id: s.course_id, name })}
                                                     onDelete={() => handleDeleteQSubject(s)}
+                                                    handle={drag.handle('subject', s.id, `Move ${s.name}`)}
                                                 />
                                                 <div style={{ paddingLeft: 'var(--space-4)', borderLeft: '2px solid var(--border-primary)', marginLeft: 'var(--space-1)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                                                     {topics.length === 0 && <span className="text-xs text-secondary">No topics yet.</span>}
                                                     {topics.map(t => (
-                                                        <TaxonomyRow
-                                                            key={`${t.id}:${t.name}`}
-                                                            name={t.name}
-                                                            count={countFor([t.id])}
-                                                            onRename={name => handleSaveQTopic({ id: t.id, subject_id: t.subject_id, name })}
-                                                            onDelete={() => handleDeleteQTopic(t)}
-                                                        />
+                                                        <div key={`${t.id}:${t.name}`} {...drag.target([`qtopic:${s.id}`], t.id, (d, spot) => handleReorderQTopics(s.id, d.id, spot))} style={{ background: 'var(--bg-card)' }}>
+                                                            <TaxonomyRow
+                                                                name={t.name}
+                                                                count={countFor([t.id])}
+                                                                onRename={name => handleSaveQTopic({ id: t.id, subject_id: t.subject_id, name })}
+                                                                onDelete={() => handleDeleteQTopic(t)}
+                                                                handle={drag.handle(`qtopic:${s.id}`, t.id, `Move ${t.name}`)}
+                                                            />
+                                                        </div>
                                                     ))}
                                                     <AddNameRow
                                                         placeholder={`New topic in ${s.name}`}
@@ -2849,6 +3003,25 @@ export default function AdminPage() {
                                 <label>Name</label>
                                 <input className="input" value={editingTopic.name || ''} onChange={e => setEditingTopic({ ...editingTopic, name: e.target.value })} placeholder="e.g. Mitochondria" />
                             </div>
+                            {(() => {
+                                const topicCourse = courses.find(c => c.modules.some(m => m.id === editingTopic.module_id));
+                                const subjects = qSubjects.filter(s => s.course_id === topicCourse?.id);
+                                return (
+                                    <div className="input-group">
+                                        <label htmlFor="topic-subject">Subject</label>
+                                        <select id="topic-subject" className="select" value={editingTopic.subject_id ?? ''} onChange={e => setEditingTopic({ ...editingTopic, subject_id: e.target.value || null })}>
+                                            <option value="">No subject</option>
+                                            {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                                        </select>
+                                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)' }}>
+                                            Students see the topic under this subject in its study block.{' '}
+                                            {subjects.length === 0
+                                                ? `${topicCourse?.name ?? 'This course'} has no subjects yet: add them with Subjects on the Structure page.`
+                                                : 'Add or rename subjects with Subjects on the Structure page.'}
+                                        </span>
+                                    </div>
+                                );
+                            })()}
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
                                 {/* New topics get an ID made from the name, never one that's already used. */}
                                 {editingTopic.id ? (
@@ -2893,6 +3066,26 @@ export default function AdminPage() {
                                     </span>
                                 </label>
                             )}
+                            <div className="input-group">
+                                <label>Description (optional)</label>
+                                <RichTextToolbar
+                                    textareaRef={topicDescriptionRef}
+                                    value={editingTopic.description || ''}
+                                    onChange={val => setEditingTopic({ ...editingTopic, description: val })}
+                                />
+                                <textarea
+                                    ref={topicDescriptionRef}
+                                    className="input"
+                                    rows={4}
+                                    value={editingTopic.description || ''}
+                                    onChange={e => setEditingTopic({ ...editingTopic, description: e.target.value })}
+                                    placeholder="What this lesson covers, what to focus on…"
+                                    style={{ resize: 'vertical', fontFamily: 'inherit', borderRadius: '0 0 var(--radius-md) var(--radius-md)' }}
+                                />
+                                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)' }}>
+                                    Shown to students below the {editingTopic.lesson_type === 'pdf' ? 'PDF' : editingTopic.lesson_type === 'quiz' ? 'quiz' : 'video'}. Leave empty for none.
+                                </span>
+                            </div>
                         </div>
                         <button className="btn btn-primary" style={{ width: '100%', marginTop: 'var(--space-5)' }} onClick={handleSaveTopic} disabled={savingTopic || !editingTopic.name}>
                             {savingTopic ? <><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Saving...</> : <><Save size={16} /> Save Topic</>}

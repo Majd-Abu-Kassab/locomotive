@@ -31,7 +31,12 @@ export interface CourseWithModules {
     sort_order: number;
     modules: ModuleWithTopics[];
     completedLessons?: number;
+    /** The course's subjects, in order; lessons are grouped by them in each module. */
+    subjects: LessonSubject[];
 }
+
+/** A course subject (question_subjects), shared by its questions and lessons. */
+export interface LessonSubject { id: string; name: string }
 
 export interface ModuleWithTopics {
     id: string;
@@ -53,6 +58,10 @@ export interface TopicWithProgress {
     content_type?: string | null;
     /** Students may download this lesson's file (off by default; slide decks always). */
     allow_download?: boolean;
+    /** Optional text shown to students below the lesson's video, PDF or quiz. */
+    description?: string | null;
+    /** The subject it's grouped under in its module (supabase/lesson-subjects.sql); null = none. */
+    subject_id?: string | null;
 }
 
 export interface QuestionRow {
@@ -112,10 +121,11 @@ export interface NotificationRow {
 // ===== COURSES =====
 export async function getCourses(supabase: SupabaseClient, userId?: string, signal?: AbortSignal): Promise<CourseWithModules[]> {
     // Run all database fetches concurrently to eliminate sequential lag
-    const [{ data: coursesData }, { data: modulesData }, { data: topicsData }, { data: progressData }] = await Promise.all([
+    const [{ data: coursesData }, { data: modulesData }, { data: topicsData }, { data: subjectsData }, { data: progressData }] = await Promise.all([
         supabase.from('courses').select('*').order('sort_order').abortSignal(signal!),
         supabase.from('modules').select('*').order('sort_order').abortSignal(signal!),
         supabase.from('topics').select('*').order('sort_order').abortSignal(signal!),
+        supabase.from('question_subjects').select('id, course_id, name').order('sort_order').order('name').abortSignal(signal!),
         userId
             ? supabase.from('user_topic_progress')
                 .select('topic_id, completed')
@@ -135,24 +145,45 @@ export async function getCourses(supabase: SupabaseClient, userId?: string, sign
 
     // Assemble nested structure
     return coursesData.map(course => {
+        // No subjects (or no table yet) = lessons in their saved order, as before.
+        const subjects: LessonSubject[] = (subjectsData ?? [])
+            .filter(s => s.course_id === course.id)
+            .map(s => ({ id: s.id, name: s.name }));
         const courseModules = modulesData
             .filter(m => m.course_id === course.id)
             .map(mod => {
-                const moduleTopics = topicsData
+                const moduleTopics: TopicWithProgress[] = topicsData
                     .filter(t => t.module_id === mod.id)
                     .map(topic => ({
                         ...topic,
                         completed: !!progressMap[topic.id],
                     }));
-                return { ...mod, topics: moduleTopics };
+                // In the order students see them, so Previous/Next follow the subjects.
+                return { ...mod, topics: groupLessonsBySubject(moduleTopics, subjects).flatMap(g => g.topics) };
             });
 
         const completedLessons = courseModules.reduce(
             (acc, mod) => acc + mod.topics.filter((t: TopicWithProgress) => t.completed).length, 0
         );
 
-        return { ...course, modules: courseModules, completedLessons };
+        return { ...course, modules: courseModules, completedLessons, subjects };
     });
+}
+
+/**
+ * A module's lessons by subject: lessons with no subject first (no heading),
+ * then each subject in the course's order. Within a group, by sort order.
+ * Groups with no lessons are left out.
+ */
+export function groupLessonsBySubject<T extends { subject_id?: string | null; sort_order: number }>(
+    topics: T[], subjects: LessonSubject[],
+): { subject: LessonSubject | null; topics: T[] }[] {
+    const ordered = [...topics].sort((a, b) => a.sort_order - b.sort_order);
+    const known = new Set(subjects.map(s => s.id));
+    return [
+        { subject: null, topics: ordered.filter(t => !t.subject_id || !known.has(t.subject_id)) },
+        ...subjects.map(s => ({ subject: s, topics: ordered.filter(t => t.subject_id === s.id) })),
+    ].filter(g => g.topics.length > 0);
 }
 
 export async function getCourse(supabase: SupabaseClient, courseId: string, userId?: string, signal?: AbortSignal): Promise<CourseWithModules | null> {
@@ -558,10 +589,28 @@ export async function adminSaveTopic(supabase: SupabaseClient, topic: {
     lesson_type: 'video' | 'pdf' | 'quiz';
     sort_order: number;
     allow_download: boolean;
+    /** Null = no description. */
+    description: string | null;
+    /** One of the course's subjects (question_subjects.id); null = none. */
+    subject_id: string | null;
 }): Promise<{ error: Error | null }> {
     const { id, ...fields } = topic;
     if (id) return updateById(supabase, 'topics', id, fields, 'topic');
     return insertWithNewId(supabase, 'topics', { ...fields, question_count: 0 });
+}
+
+/**
+ * Saves a drag-and-drop reorder: each row's new sort order (and, for a topic
+ * dragged to another subject, its subject). Pass only the rows that changed.
+ */
+export async function adminSaveOrder(
+    supabase: SupabaseClient,
+    table: 'courses' | 'modules' | 'topics' | 'question_subjects' | 'question_topics',
+    rows: { id: string; sort_order: number; subject_id?: string | null }[],
+): Promise<{ error: Error | null }> {
+    const results = await Promise.all(rows.map(({ id, ...fields }) => supabase.from(table).update(fields).eq('id', id)));
+    const failed = results.find(r => r.error)?.error;
+    return { error: failed ? new Error(failed.message) : null };
 }
 
 export async function adminDeleteTopic(supabase: SupabaseClient, topicId: string): Promise<{ error: Error | null }> {
@@ -678,12 +727,20 @@ function nameError(error: { code?: string; message: string }, what: string): Err
     return new Error(error.code === '23505' ? `There's already a ${what} with that name.` : error.message);
 }
 
-/** Add a subject to a course, or rename one (with id). */
+/** One past the highest sort order, so a new subject or topic goes last. */
+const nextSortOrder = (rows: { sort_order: number }[] | null) => Math.max(0, ...(rows ?? []).map(r => r.sort_order)) + 1;
+
+/** Add a subject to a course (last in its order), or rename one (with id). */
 export async function adminSaveQuestionSubject(supabase: SupabaseClient, subject: { id?: string; course_id: string; name: string }): Promise<{ error: Error | null }> {
     const name = subject.name.trim();
-    const { error } = subject.id
-        ? await supabase.from('question_subjects').update({ name }).eq('id', subject.id)
-        : await supabase.from('question_subjects').insert({ course_id: subject.course_id, name });
+    if (subject.id) {
+        const { error } = await supabase.from('question_subjects').update({ name }).eq('id', subject.id);
+        return { error: error ? nameError(error, 'subject in this course') : null };
+    }
+    const existing = await supabase.from('question_subjects').select('sort_order').eq('course_id', subject.course_id);
+    if (existing.error) return { error: new Error(existing.error.message) };
+    const { error } = await supabase.from('question_subjects')
+        .insert({ course_id: subject.course_id, name, sort_order: nextSortOrder(existing.data) });
     return { error: error ? nameError(error, 'subject in this course') : null };
 }
 
@@ -693,12 +750,18 @@ export async function adminDeleteQuestionSubject(supabase: SupabaseClient, id: s
     return { error: error ? new Error(error.message) : null };
 }
 
-/** Add a topic to a subject, or rename one (with id). */
+/** Add a topic to a subject (last in its order), or rename one (with id). */
 export async function adminSaveQuestionTopic(supabase: SupabaseClient, topic: { id?: string; subject_id: string; name: string }): Promise<{ error: Error | null }> {
     const name = topic.name.trim();
-    const { error } = topic.id
-        ? await supabase.from('question_topics').update({ name }).eq('id', topic.id)
-        : await supabase.from('question_topics').insert({ subject_id: topic.subject_id, name });
+    let error;
+    if (topic.id) {
+        ({ error } = await supabase.from('question_topics').update({ name }).eq('id', topic.id));
+    } else {
+        const existing = await supabase.from('question_topics').select('sort_order').eq('subject_id', topic.subject_id);
+        if (existing.error) return { error: new Error(existing.error.message) };
+        ({ error } = await supabase.from('question_topics')
+            .insert({ subject_id: topic.subject_id, name, sort_order: nextSortOrder(existing.data) }));
+    }
     if (error) return { error: nameError(error, 'topic in this subject') };
     // Keep the questions' topic text (shown in analytics) in step with a rename.
     if (topic.id) {
@@ -734,15 +797,17 @@ export async function adminEnsureQuestionTopics(
     if (pairs.length === 0) return { topics, addedSubjects: 0, addedTopics: 0, error: null };
 
     // Subjects: find each one in the course, adding the ones that are missing.
-    const loadSubjects = () => supabase.from('question_subjects').select('id, name').eq('course_id', courseId);
+    const loadSubjects = () => supabase.from('question_subjects').select('id, name, sort_order').eq('course_id', courseId);
     let subj = await loadSubjects();
     if (subj.error) return fail(subj.error.message);
     const missingSubjects = [...new Map(pairs
         .filter(p => !subj.data!.some(s => taxonomyKey(s.name) === taxonomyKey(p.subject)))
         .map(p => [taxonomyKey(p.subject), p.subject.trim().replace(/\s+/g, ' ')])).values()];
     if (missingSubjects.length) {
+        // New ones go last, in the order the import names them.
+        const first = nextSortOrder(subj.data);
         const add = await supabase.from('question_subjects')
-            .upsert(missingSubjects.map(name => ({ course_id: courseId, name })), { onConflict: 'course_id,name', ignoreDuplicates: true });
+            .upsert(missingSubjects.map((name, i) => ({ course_id: courseId, name, sort_order: first + i })), { onConflict: 'course_id,name', ignoreDuplicates: true });
         if (add.error) return fail(add.error.message);
         subj = await loadSubjects();
         if (subj.error) return fail(subj.error.message);
@@ -751,7 +816,7 @@ export async function adminEnsureQuestionTopics(
 
     // Topics: the same, within each subject.
     const subjectIds = [...new Set(pairs.map(p => subjectId.get(taxonomyKey(p.subject))).filter((id): id is string => !!id))];
-    const loadTopics = () => supabase.from('question_topics').select('id, subject_id, name').in('subject_id', subjectIds);
+    const loadTopics = () => supabase.from('question_topics').select('id, subject_id, name, sort_order').in('subject_id', subjectIds);
     let top = await loadTopics();
     if (top.error) return fail(top.error.message);
     const find = (p: { subject: string; topic: string }) => {
@@ -764,7 +829,14 @@ export async function adminEnsureQuestionTopics(
     }])).values()];
     if (missingTopics.some(t => !t.subject_id)) return fail('Couldn’t add a subject for these questions.');
     if (missingTopics.length) {
-        const add = await supabase.from('question_topics').upsert(missingTopics, { onConflict: 'subject_id,name', ignoreDuplicates: true });
+        // New ones go last in their subject, in the order the import names them.
+        const next = new Map<string, number>();
+        const rows = missingTopics.map(t => {
+            const n = next.get(t.subject_id) ?? nextSortOrder(top.data!.filter(x => x.subject_id === t.subject_id));
+            next.set(t.subject_id, n + 1);
+            return { ...t, sort_order: n };
+        });
+        const add = await supabase.from('question_topics').upsert(rows, { onConflict: 'subject_id,name', ignoreDuplicates: true });
         if (add.error) return fail(add.error.message);
         top = await loadTopics();
         if (top.error) return fail(top.error.message);
