@@ -18,7 +18,7 @@ import { isAbortError } from '@/hooks/useAbortController';
 import { toRichText, toPlainText } from '@/lib/richText';
 import { bunnyConfigured, uploadLessonVideo, VIDEO_EXTENSIONS } from '@/lib/bunnyUpload';
 import { contentTypeFor, lessonFileMismatch } from '@/lib/courseContent';
-import FileLibrary from '@/components/admin/FileLibrary';
+import FileLibrary, { type LibraryQuiz } from '@/components/admin/FileLibrary';
 import { useDragReorder, moveItem, type DropSpot } from '@/components/admin/useDragReorder';
 import {
     getCourses, getAllQuestions, groupLessonsBySubject, adminSaveOrder,
@@ -870,6 +870,85 @@ export default function AdminPage() {
 
     const plural = (n: number, word = 'question') => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+    // File library: copy a quiz's questions into the quiz topic chosen in Upload Content.
+    // Copies are new questions, so editing one never changes the other quiz.
+    const handleUseQuiz = async (sourceId: string) => {
+        const locate = (id: string) => {
+            for (const course of courses) for (const block of course.modules) {
+                const topic = block.topics.find(t => t.id === id);
+                if (topic) return { course, module: block, topic };
+            }
+        };
+        const from = locate(sourceId), to = locate(contentTopicId);
+        if (!from || !to || to.topic.lesson_type !== 'quiz' || from.topic.id === to.topic.id) return;
+        // Skip questions the quiz already has (same question and answers), so copying twice adds nothing.
+        const same = (q: QuestionRow) => `${q.stem.trim()} ${JSON.stringify(q.options)}`;
+        const already = questions.filter(q => q.lesson_id === to.topic.id);
+        const have = new Set(already.map(same));
+        const source = questions.filter(q => q.lesson_id === from.topic.id);
+        const fresh = source.filter(q => !have.has(same(q)));
+        const fromName = `“${from.topic.name}” (${from.course.name} › ${from.module.name})`;
+        if (fresh.length === 0) {
+            addToast(`“${to.topic.name}” already has all ${plural(source.length)} from ${fromName}.`, 'warning');
+            return;
+        }
+        if (!confirm(`Copy ${plural(fresh.length)} from ${fromName} into “${to.topic.name}” (${to.course.name} › ${to.module.name})?`
+            + (already.length ? `
+
+They’re added to the ${plural(already.length)} it already has.` : '')
+            + (fresh.length < source.length ? ` ${plural(source.length - fresh.length)} it already has ${source.length - fresh.length === 1 ? 'is' : 'are'} skipped.` : '')
+            + `
+
+The copies are separate: editing or deleting them doesn’t change “${from.topic.name}”.`)) return;
+
+        // Create Test topics belong to one course: in another course, use the topics
+        // with the same names there, adding any it doesn't have (as Import does).
+        let tags = new Map<string, { id: string; name: string }>();
+        const sameCourse = from.course.id === to.course.id;
+        const tagOf = (q: QuestionRow) => {
+            const t = q.topic_id ? topicById.get(q.topic_id) : undefined;
+            const sub = t && subjectById.get(t.subject_id);
+            return t && sub ? { subject: sub.name, topic: t.name } : null;
+        };
+        let added = '';
+        if (!sameCourse) {
+            const pairs = [...new Map(fresh.map(tagOf).filter(p => !!p).map(p => [subjectTopicKey(p.subject, p.topic), p])).values()];
+            const res = await adminEnsureQuestionTopics(supabase, to.course.id, pairs);
+            if (res.error) throw new Error('Copy failed: ' + res.error.message);
+            tags = res.topics;
+            if (res.addedSubjects || res.addedTopics) {
+                added = ` Added ${[res.addedSubjects && plural(res.addedSubjects, 'subject'), res.addedTopics && plural(res.addedTopics, 'topic')].filter(Boolean).join(' and ')} to ${to.course.name}.`;
+                await reloadTaxonomy();
+            }
+        }
+        const batch = Date.now().toString(36);
+        const rows = fresh.map((q, i) => {
+            const tag = tagOf(q);
+            const mapped = sameCourse ? null : tag ? tags.get(subjectTopicKey(tag.subject, tag.topic)) : undefined;
+            return {
+                id: `cp-${slugify(to.course.name)}-${batch}-${i + 1}-${Math.random().toString(36).slice(2, 6)}`,
+                subject: to.course.name,
+                lesson_id: to.topic.id,
+                topic_id: sameCourse ? q.topic_id ?? null : mapped?.id ?? null,
+                topic: mapped?.name ?? q.topic,
+                difficulty: q.difficulty,
+                stem: q.stem,
+                options: q.options,
+                correct_answer: q.correct_answer,
+                explanation: q.explanation,
+                source: q.source,
+                year: q.year,
+                image_url: q.image_url ?? null,
+            };
+        });
+        const { imported, error } = await adminBulkImportQuestions(supabase, rows);
+        if (error) throw new Error('Copy failed: ' + error.message + added);
+        addToast(`Copied ${plural(imported)} into “${to.topic.name}”.${added}`, 'success');
+        setQuestions(await getAllQuestions(supabase));
+        // Quiz question counts are recalculated in the database; reload them.
+        setCourses(await getCourses(supabase));
+    };
+
     // Move the ticked questions into a quiz, or back to a course's bank.
     // moveTarget is "quiz:<lessonId>" or "bank:<courseName>".
     const handleMoveQuestions = async () => {
@@ -1542,8 +1621,16 @@ export default function AdminPage() {
                                 const t = courses.find(c => c.id === contentCourseId)?.modules.flatMap(m => m.topics).find(t => t.id === contentTopicId);
                                 return t ? { id: t.id, name: t.name, type: t.lesson_type } : null;
                             })()}
+                            quizzes={(() => {
+                                const count = new Map<string, number>();
+                                for (const q of questions) if (q.lesson_id) count.set(q.lesson_id, (count.get(q.lesson_id) ?? 0) + 1);
+                                return courses.flatMap(c => c.modules.flatMap(m => m.topics.filter(t => t.lesson_type === 'quiz').map((t): LibraryQuiz => ({
+                                    id: t.id, name: t.name, course: c.name, module: m.name, questions: count.get(t.id) ?? 0,
+                                }))));
+                            })()}
                             refreshKey={libraryKey}
                             onAttached={async () => setCourses(await getCourses(supabase))}
+                            onUseQuiz={handleUseQuiz}
                             toast={addToast}
                         />
                     </div>
