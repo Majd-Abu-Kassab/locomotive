@@ -7,7 +7,7 @@ import {
     Plus, Trash2, Edit3, Save, X, Loader2, BookOpen, HelpCircle,
     AlertTriangle, Layers, Users, CreditCard, Tag, CheckCircle, XCircle,
     Gift, BarChart2, TrendingUp, TrendingDown, Activity, Award,
-    Upload, FileText, Image as ImageIcon, Shield, UserCog, Search, Crown,
+    Upload, FileText, Image as ImageIcon, Shield, UserCog, Search, Crown, UsersRound,
     ArrowLeft, FolderTree, Video, FileQuestion, Bell, Send, MessageSquare, Mail, Tags, Check, GripVertical
 } from 'lucide-react';
 import { RichTextToolbar, RichTextPreview } from '@/components/RichTextEditor';
@@ -19,6 +19,8 @@ import { toRichText, toPlainText } from '@/lib/richText';
 import { bunnyConfigured, uploadLessonVideo, VIDEO_EXTENSIONS } from '@/lib/bunnyUpload';
 import { contentTypeFor, lessonFileMismatch } from '@/lib/courseContent';
 import FileLibrary, { type LibraryQuiz } from '@/components/admin/FileLibrary';
+import StudentCell from '@/components/admin/StudentCell';
+import UsersTab from '@/components/admin/UsersTab';
 import { useDragReorder, moveItem, type DropSpot } from '@/components/admin/useDragReorder';
 import {
     getCourses, getAllQuestions, groupLessonsBySubject, adminSaveOrder,
@@ -40,7 +42,7 @@ import {
     adminGetSupportMessages, adminUpdateSupportMessageStatus, SupportMessageRow
 } from '@/lib/api';
 
-type Tab = 'courses' | 'questions' | 'sections' | 'students' | 'finance' | 'analytics' | 'team' | 'notifications' | 'support';
+type Tab = 'courses' | 'questions' | 'sections' | 'students' | 'users' | 'finance' | 'analytics' | 'team' | 'notifications' | 'support';
 
 // ── JSON question-import helpers ──
 interface ParsedItem {
@@ -71,19 +73,6 @@ function quizPlaces(courses: CourseWithModules[]): QuizPlace[] {
             .filter(({ t }) => t.lesson_type === 'quiz')
             .map(({ t, label }) => ({ id: t.id, course, module, label })),
     ));
-}
-
-/** A student's name with their email below, or just the email; the user id only if neither is known. */
-function StudentCell({ name, email, userId }: { name?: string; email?: string; userId: string }) {
-    if (!name && !email) {
-        return <span className="text-xs text-secondary" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }} title={userId}>{userId}</span>;
-    }
-    return (
-        <>
-            <div className="text-sm" style={{ fontWeight: 600 }}>{name || email}</div>
-            {name && email && <div className="text-xs text-secondary" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{email}</div>}
-        </>
-    );
 }
 
 /** Quiz picker for one course, grouped by module. Empty value = course bank only. */
@@ -1373,6 +1362,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                         { key: 'questions', label: `Questions (${questions.length})`, icon: <HelpCircle size={14} /> },
                         { key: 'sections', label: 'Sections & Pricing', icon: <Layers size={14} /> },
                         { key: 'students', label: 'Student Access', icon: <Users size={14} /> },
+                        { key: 'users', label: 'Users', icon: <UsersRound size={14} /> },
                         { key: 'finance', label: 'Finance', icon: <CreditCard size={14} /> },
                         { key: 'analytics', label: 'Analytics', icon: <BarChart2 size={14} /> },
                         { key: 'team', label: 'Team', icon: <UserCog size={14} /> },
@@ -2545,6 +2535,22 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                 </div>
             )}
             {/* ===== TEAM TAB ===== */}
+            {/* ===== USERS TAB (super admins) ===== */}
+            {tab === 'users' && canSeeTab('users') && user && (
+                <UsersTab
+                    supabase={supabase}
+                    currentUserId={user.id}
+                    toast={addToast}
+                    onDeleted={gone => {
+                        // Their rows are gone from the database; drop them from the other tabs too.
+                        const email = gone.email?.toLowerCase();
+                        setStudentAccess(prev => prev.filter(a => a.user_id !== gone.id));
+                        setPayments(prev => prev.filter(p => p.user_id !== gone.id));
+                        setSupportMessages(prev => prev.filter(m => m.user_id !== gone.id && (!email || m.email.toLowerCase() !== email)));
+                    }}
+                />
+            )}
+
             {tab === 'team' && canSeeTab('team') && (
                 <div>
                     {/* Role assignment form */}

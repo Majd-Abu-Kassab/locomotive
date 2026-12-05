@@ -1490,7 +1490,7 @@ export const ADMIN_ROLE_DESCRIPTIONS: Record<AdminRole, string> = {
 
 // Which admin tabs each role can see
 export const ROLE_PERMISSIONS: Record<AdminRole, string[]> = {
-    super_admin: ['courses', 'questions', 'sections', 'students', 'finance', 'analytics', 'team', 'notifications', 'support'],
+    super_admin: ['courses', 'questions', 'sections', 'students', 'users', 'finance', 'analytics', 'team', 'notifications', 'support'],
     content_manager: ['courses', 'questions', 'sections'],
     finance_manager: ['finance', 'students'],
     analyst: ['analytics'],
@@ -1570,6 +1570,46 @@ export async function adminGetProfileLabels(supabase: SupabaseClient, ids: strin
         }
     }
     return out;
+}
+
+// ===== USERS (super admins: every account, and deleting one for good) =====
+// Both need supabase/admin-users.sql.
+export interface PlatformUser {
+    id: string;
+    email: string | null;
+    first_name: string | null;
+    last_name: string | null;
+    admin_role: AdminRole | null;
+    created_at: string;
+    /** Latest sign-in or open tab; null if never. */
+    last_active: string | null;
+    /** How they sign in: "google", "email"… */
+    providers: string[];
+    /** Course blocks they can open now (paid or free). */
+    access_count: number;
+    paid_count: number;
+    paid_total: number;
+    test_count: number;
+}
+
+/** The message for an error from these functions; says to run the SQL if it hasn't been. */
+const usersError = (error: { code?: string; message: string }) =>
+    new Error(error.code === 'PGRST202' ? 'Run supabase/admin-users.sql in the Supabase SQL Editor first.' : error.message);
+
+export async function adminListUsers(supabase: SupabaseClient): Promise<PlatformUser[]> {
+    const { data, error } = await supabase.rpc('admin_list_users');
+    if (error) throw usersError(error);
+    return (data ?? []).map((u: PlatformUser) => ({ ...u, paid_total: Number(u.paid_total), providers: u.providers ?? [] }));
+}
+
+/**
+ * Deletes the account and everything about it, all or nothing. Returns how
+ * many rows went from each table. Never your own account or an admin's.
+ */
+export async function adminDeleteUser(supabase: SupabaseClient, userId: string): Promise<Record<string, number>> {
+    const { data, error } = await supabase.rpc('admin_delete_user', { target: userId });
+    if (error) throw usersError(error);
+    return data ?? {};
 }
 
 // ===== SUPPORT MESSAGES =====
