@@ -73,6 +73,19 @@ function quizPlaces(courses: CourseWithModules[]): QuizPlace[] {
     ));
 }
 
+/** A student's name with their email below, or just the email; the user id only if neither is known. */
+function StudentCell({ name, email, userId }: { name?: string; email?: string; userId: string }) {
+    if (!name && !email) {
+        return <span className="text-xs text-secondary" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }} title={userId}>{userId}</span>;
+    }
+    return (
+        <>
+            <div className="text-sm" style={{ fontWeight: 600 }}>{name || email}</div>
+            {name && email && <div className="text-xs text-secondary" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{email}</div>}
+        </>
+    );
+}
+
 /** Quiz picker for one course, grouped by module. Empty value = course bank only. */
 function QuizSelect({ places, courseName, value, onChange, id }: {
     places: QuizPlace[];
@@ -519,6 +532,35 @@ export default function AdminPage() {
         return () => controller.abort('AbortError');
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tab, qSortBy, supabase]);
+
+    // Revenue and Paid Students (the cards at the top) load with the page, for
+    // the roles that can see Finance, and stay current: again when the admin
+    // comes back to this browser tab, and every minute while it's open.
+    const canSeeFinance = canSeeTab('finance');
+    useEffect(() => {
+        if (!canSeeFinance) return;
+        let controller: AbortController | null = null;
+        const refresh = async () => {
+            if (document.visibilityState !== 'visible') return;
+            controller?.abort('AbortError');
+            const mine = controller = new AbortController();
+            try {
+                const p = await adminGetAllPayments(supabase, mine.signal);
+                if (!mine.signal.aborted) setPayments(p);
+            } catch (err) {
+                // Keep the last numbers if a refresh fails.
+                if (!isAbortError(err)) console.error('Payments refresh error:', err);
+            }
+        };
+        refresh();
+        const timer = setInterval(refresh, 60_000);
+        document.addEventListener('visibilitychange', refresh);
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+            controller?.abort('AbortError');
+        };
+    }, [canSeeFinance, supabase]);
 
     // Whether lesson videos go to Bunny Stream (its keys are set on the server).
     useEffect(() => {
@@ -1265,7 +1307,10 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
     const placeById = new Map(places.map(p => [p.id, p]));
 
     const filteredPayments = paymentFilter === 'all' ? payments : payments.filter(p => p.status === paymentFilter);
-    const totalRevenue = payments.filter(p => p.status === 'paid').reduce((sum, p) => sum + p.amount, 0);
+    const paidPayments = payments.filter(p => p.status === 'paid');
+    const totalRevenue = paidPayments.reduce((sum, p) => sum + Number(p.amount), 0);
+    // People, not payments: a student who bought two blocks counts once.
+    const paidStudents = new Set(paidPayments.map(p => p.user_id)).size;
 
     if (loading) {
         return (
@@ -1307,16 +1352,18 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                         <div className="stat-value">{questions.length}</div>
                         <div className="stat-label">Questions</div>
                     </div>
-                    <div className="stat-card">
-                        <div className="stat-icon" style={{ background: 'rgba(245,158,11,0.15)', color: 'var(--color-warning-light)' }}><CreditCard size={20} /></div>
-                        <div className="stat-value">€{totalRevenue.toFixed(0)}</div>
-                        <div className="stat-label">Total Revenue</div>
-                    </div>
-                    <div className="stat-card">
-                        <div className="stat-icon" style={{ background: 'rgba(168,85,247,0.15)', color: '#c084fc' }}><Users size={20} /></div>
-                        <div className="stat-value">{payments.filter(p => p.status === 'paid').length}</div>
-                        <div className="stat-label">Paid Students</div>
-                    </div>
+                    {canSeeFinance && (<>
+                        <div className="stat-card">
+                            <div className="stat-icon" style={{ background: 'rgba(245,158,11,0.15)', color: 'var(--color-warning-light)' }}><CreditCard size={20} /></div>
+                            <div className="stat-value">€{totalRevenue.toFixed(0)}</div>
+                            <div className="stat-label">Total Revenue</div>
+                        </div>
+                        <div className="stat-card">
+                            <div className="stat-icon" style={{ background: 'rgba(168,85,247,0.15)', color: '#c084fc' }}><Users size={20} /></div>
+                            <div className="stat-value">{paidStudents}</div>
+                            <div className="stat-label">Paid Students</div>
+                        </div>
+                    </>)}
                 </div>
 
                 {/* Tabs — filtered by role */}
@@ -1934,14 +1981,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                     ) : studentAccess.map(a => (
                                         <tr key={a.id}>
                                             <td style={{ maxWidth: 220 }}>
-                                                {a.student_name || a.student_email ? (
-                                                    <>
-                                                        <div className="text-sm" style={{ fontWeight: 600 }}>{a.student_name || a.student_email}</div>
-                                                        {a.student_name && a.student_email && <div className="text-xs text-secondary" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.student_email}</div>}
-                                                    </>
-                                                ) : (
-                                                    <span className="text-xs text-secondary" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }} title={a.user_id}>{a.user_id}</span>
-                                                )}
+                                                <StudentCell name={a.student_name} email={a.student_email} userId={a.user_id} />
                                             </td>
                                             <td className="text-sm">{a.course_name}</td>
                                             <td className="text-sm">{a.section_name}</td>
@@ -2006,7 +2046,9 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                             ) : filteredPayments.map(p => (
                                                 <tr key={p.id}>
                                                     <td className="text-xs text-secondary">{new Date(p.created_at).toLocaleDateString()}</td>
-                                                    <td className="text-xs text-secondary" style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.user_id}</td>
+                                                    <td style={{ maxWidth: 220 }}>
+                                                        <StudentCell name={p.student_name} email={p.student_email} userId={p.user_id} />
+                                                    </td>
                                                     <td className="text-sm">{p.course_name}<br /><span className="text-xs text-secondary">{p.section_name}</span></td>
                                                     <td style={{ fontWeight: 600 }}>€{Number(p.amount).toFixed(2)}</td>
                                                     <td className="text-xs" style={{ color: 'var(--color-success)' }}>{p.discount_amount > 0 ? `-€${Number(p.discount_amount).toFixed(2)}` : '—'}</td>

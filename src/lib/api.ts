@@ -1128,11 +1128,16 @@ export async function adminGetAllPayments(supabase: SupabaseClient, signal?: Abo
 
     if (error) {
         throwIfAborted(error, signal);
-        console.error(error);
-        return [];
+        // Throw rather than return none, so a failed reload keeps the payments
+        // already on screen instead of showing €0.
+        throw new Error(error.message);
     }
+    // Show who paid, not just their user id.
+    const people = await adminGetProfileLabels(supabase, (data || []).map(r => r.user_id), signal);
     return (data || []).map(row => ({
         ...row,
+        student_email: people.get(row.user_id)?.email ?? undefined,
+        student_name: people.get(row.user_id)?.name ?? undefined,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         section_name: (row as any).course_sections?.name,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
