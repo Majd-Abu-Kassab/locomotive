@@ -1953,7 +1953,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                             <td className="text-xs text-secondary">{new Date(a.granted_at).toLocaleDateString()}</td>
                                             <td className="text-xs text-secondary">{a.notes || '—'}</td>
                                             <td>
-                                                {a.status !== 'refunded' && (
+                                                {(a.status === 'active' || a.status === 'free_grant') && (
                                                     <button className="btn btn-ghost btn-sm" style={{ color: 'var(--color-danger)' }} onClick={() => handleRevokeAccess(a.user_id, a.section_id)}>
                                                         <XCircle size={14} /> Revoke
                                                     </button>

@@ -977,7 +977,8 @@ export interface StudentAccessRow {
     id: string;
     user_id: string;
     section_id: string;
-    status: 'active' | 'free_grant' | 'refunded';
+    /** active = paid, free_grant = given by an admin, refunded = its payment was refunded, revoked = taken away by an admin. */
+    status: 'active' | 'free_grant' | 'refunded' | 'revoked';
     granted_by_admin: boolean;
     notes: string | null;
     granted_at: string;
@@ -1109,8 +1110,9 @@ export async function adminGrantAccess(supabase: SupabaseClient, userId: string,
 }
 
 export async function adminRevokeAccess(supabase: SupabaseClient, userId: string, sectionId: string): Promise<{ error: Error | null }> {
+    // "revoked", not "refunded": no money moves (needs supabase/access-revoked.sql).
     const { error } = await supabase.from('student_section_access')
-        .update({ status: 'refunded' })
+        .update({ status: 'revoked' })
         .eq('user_id', userId)
         .eq('section_id', sectionId);
     return { error: error ? new Error(error.message) : null };
