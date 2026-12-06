@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, AlertTriangle } from 'lucide-react';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import './PdfViewer.css';
 
 /**
@@ -38,8 +38,12 @@ export default function PdfViewer({ url, title }: { url: string; title: string }
         };
 
         (async () => {
-            const pdfjs = await import('pdfjs-dist');
-            pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+            // The legacy build: the standard one uses JavaScript features only
+            // the newest browsers have (Map.getOrInsertComputed, Math.sumPrecise,
+            // Uint8Array.toHex), so on older iPad Safari PDFs didn't open or
+            // their pages stayed blank. The legacy build fills those in.
+            const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+            pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
             const task = pdfjs.getDocument({ url });
             loading = task;
             const pdf = await task.promise;
@@ -62,7 +66,16 @@ export default function PdfViewer({ url, title }: { url: string; title: string }
                     if (!entry.isIntersecting) continue;
                     observer?.unobserve(entry.target);
                     const slot = entry.target as HTMLElement;
-                    drawPage(pdf, Number(slot.dataset.page), slot).catch(err => console.error('PDF page render error:', err));
+                    drawPage(pdf, Number(slot.dataset.page), slot).catch(err => {
+                        console.error('PDF page render error:', err);
+                        // Say so, instead of leaving a blank white page.
+                        if (!cancelled) {
+                            const note = document.createElement('p');
+                            note.className = 'pdf-page-error';
+                            note.textContent = `Couldn’t show page ${slot.dataset.page}. Refresh the page to try again.`;
+                            slot.replaceChildren(note);
+                        }
+                    });
                 }
             }, { root: container, rootMargin: '800px 0px' });
             slots.forEach(s => observer!.observe(s));

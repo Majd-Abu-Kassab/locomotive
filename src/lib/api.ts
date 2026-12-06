@@ -19,6 +19,27 @@ function throwIfAborted(error: unknown, signal?: AbortSignal): void {
     }
 }
 
+/**
+ * Every row a query matches, not just the first 1000 (the most the API sends
+ * per request). `page` runs the query for one range; give it a fixed order.
+ */
+async function allRows<T>(
+    page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+    signal?: AbortSignal,
+): Promise<T[]> {
+    const PAGE = 1000;
+    const rows: T[] = [];
+    for (let from = 0; ; from += PAGE) {
+        const { data, error } = await page(from, from + PAGE - 1);
+        if (error) {
+            throwIfAborted(error, signal);
+            throw new Error(error.message);
+        }
+        rows.push(...(data ?? []));
+        if ((data ?? []).length < PAGE) return rows;
+    }
+}
+
 // ===== TYPES =====
 export interface CourseWithModules {
     id: string;
@@ -1284,15 +1305,16 @@ export interface StudentSummary {
 export async function adminGetPlatformStats(supabase: SupabaseClient, signal?: AbortSignal): Promise<PlatformStats> {
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    const [profilesRes, testsRes, recentUsersRes, progressRes] = await Promise.all([
+    const [profilesRes, tests, recentTests, progressRes] = await Promise.all([
         supabase.from('profiles').select('id', { count: 'exact', head: true }).abortSignal(signal!),
-        supabase.from('test_results').select('score, max_score, correct, total_questions').abortSignal(signal!),
-        supabase.from('test_results').select('user_id').gte('created_at', sevenDaysAgo).abortSignal(signal!),
+        allRows((from, to) => supabase.from('test_results').select('score, max_score, correct, total_questions')
+            .order('id').range(from, to).abortSignal(signal!), signal),
+        allRows((from, to) => supabase.from('test_results').select('user_id').gte('created_at', sevenDaysAgo)
+            .order('id').range(from, to).abortSignal(signal!), signal),
         supabase.from('user_topic_progress').select('id', { count: 'exact', head: true }).eq('completed', true).abortSignal(signal!),
     ]);
 
-    const tests = testsRes.data || [];
-    const activeSet = new Set((recentUsersRes.data || []).map(r => r.user_id));
+    const activeSet = new Set(recentTests.map(r => r.user_id));
 
     const avgScore = tests.length > 0
         ? tests.reduce((sum, t) => sum + (t.max_score > 0 ? (t.score / t.max_score) * 100 : 0), 0) / tests.length
@@ -1313,12 +1335,13 @@ export async function adminGetPlatformStats(supabase: SupabaseClient, signal?: A
 }
 
 export async function adminGetSubjectPerformance(supabase: SupabaseClient, signal?: AbortSignal): Promise<SubjectPerformance[]> {
-    const { data } = await supabase
+    const data = await allRows((from, to) => supabase
         .from('test_results')
         .select('subjects, score, max_score, correct, total_questions')
-        .abortSignal(signal!);
+        .order('id').range(from, to)
+        .abortSignal(signal!), signal);
 
-    if (!data || data.length === 0) return [];
+    if (data.length === 0) return [];
 
     const subjectMap: Record<string, { scores: number[]; correctRates: number[]; count: number }> = {};
 
@@ -1344,13 +1367,14 @@ export async function adminGetSubjectPerformance(supabase: SupabaseClient, signa
 }
 
 export async function adminGetQuestionAnalytics(supabase: SupabaseClient, limit = 30, sortBy: 'hardest' | 'easiest' | 'mostAttempted' = 'hardest', signal?: AbortSignal): Promise<QuestionAnalytics[]> {
-    // Get all test answers with question info
-    const { data } = await supabase
+    // Every test answer with its question (there are more than the API sends at once).
+    const data = await allRows((from, to) => supabase
         .from('test_answers')
         .select('question_id, is_correct, questions!inner(id, subject, topic, difficulty, stem)')
-        .abortSignal(signal!);
+        .order('id').range(from, to)
+        .abortSignal(signal!), signal);
 
-    if (!data || data.length === 0) return [];
+    if (data.length === 0) return [];
 
     // Aggregate per question
     const qMap: Record<string, { correct: number; total: number; meta: { subject: string; topic: string; difficulty: string; stem: string } }> = {};
@@ -1382,20 +1406,22 @@ export async function adminGetQuestionAnalytics(supabase: SupabaseClient, limit 
 }
 
 export async function adminGetStudentRoster(supabase: SupabaseClient, signal?: AbortSignal): Promise<StudentSummary[]> {
-    const [{ data: profiles }, { data: tests }] = await Promise.all([
-        supabase
+    const [profiles, tests] = await Promise.all([
+        allRows((from, to) => supabase
             .from('profiles')
             .select('id, email, first_name, last_name, study_streak')
-            .order('created_at', { ascending: false })
-            .abortSignal(signal!),
-        supabase
+            .order('created_at', { ascending: false }).order('id')
+            .range(from, to)
+            .abortSignal(signal!), signal),
+        allRows((from, to) => supabase
             .from('test_results')
             .select('user_id, score, max_score, correct, total_questions, created_at')
-            .order('created_at', { ascending: false })
-            .abortSignal(signal!),
+            .order('created_at', { ascending: false }).order('id')
+            .range(from, to)
+            .abortSignal(signal!), signal),
     ]);
 
-    if (!profiles || profiles.length === 0) return [];
+    if (profiles.length === 0) return [];
 
     const testsByUser: Record<string, typeof tests> = {};
     for (const t of (tests || [])) {
