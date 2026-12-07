@@ -9,7 +9,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
-import { submitTest, getTestReview, markTopicComplete, startCustomTest, TestQuestion, TestOutcome } from '@/lib/api';
+import { submitTest, getTestReview, markTopicComplete, startCustomTest, difficultyLabel, TestQuestion, TestOutcome } from '@/lib/api';
 import { RichTextPreview } from '@/components/RichTextEditor';
 import { useToast } from '@/components/Toast';
 import './test-sim.css';
@@ -52,6 +52,10 @@ export default function TestSimulationPage() {
     const [startTime] = useState(Date.now());
     // Set when reviewing a past test from Previous Tests (its date taken).
     const [pastDate, setPastDate] = useState<string | null>(null);
+    // A course quiz: its lesson page, for "Back to Quiz" on the results.
+    const [returnUrl, setReturnUrl] = useState<string | null>(null);
+    // A course quiz: how many of its questions this submit used up.
+    const [usedUpNow, setUsedUpNow] = useState(0);
     const { testId } = useParams<{ testId: string }>();
 
     // Load questions from sessionStorage or fallback to DB.
@@ -66,6 +70,14 @@ export default function TestSimulationPage() {
     const sessionIdRef = useRef<string | null>(null);
     // Time taken, fixed when the test is submitted (kept for a retry).
     const durationRef = useRef('');
+    // When the time runs out. The clock is read from this rather than
+    // counted down tick by tick: phones and tablets pause a page in the
+    // background, and a counted clock would pause with it.
+    const deadlineRef = useRef<number | null>(null);
+    const startClock = useCallback((seconds: number) => {
+        deadlineRef.current = Date.now() + seconds * 1000;
+        setTimeLeft(seconds);
+    }, []);
     useEffect(() => {
         if (didLoadRef.current) return;
         didLoadRef.current = true;
@@ -102,6 +114,8 @@ export default function TestSimulationPage() {
             // Set when started from a lesson's quiz: submitting completes that lesson.
             lessonIdRef.current = sessionStorage.getItem('test_lesson_id');
             sessionStorage.removeItem('test_lesson_id');
+            const storedReturn = sessionStorage.getItem('test_return_url');
+            sessionStorage.removeItem('test_return_url');
 
             if (stored && storedSession) {
                 const parsed = JSON.parse(stored);
@@ -110,9 +124,10 @@ export default function TestSimulationPage() {
                 if (storedMode) setTestMode(storedMode);
                 if (storedName) setTestName(storedName);
                 setPerQuestionTimer(perQ);
+                setReturnUrl(storedReturn);
                 if (storedMode === 'untimed') setTimeLeft(0);
-                else if (perQ) setTimeLeft(100); // 100s for the first question
-                else setTimeLeft(parsed.length * 100); // 100 seconds per question (IMAT rule)
+                else if (perQ) startClock(100); // 100s for the first question
+                else startClock(parsed.length * 100); // 100 seconds per question (IMAT rule)
                 // Clean up
                 sessionStorage.removeItem('test_questions');
                 sessionStorage.removeItem('test_session_id');
@@ -128,7 +143,7 @@ export default function TestSimulationPage() {
                     if (signal.aborted) return;
                     sessionIdRef.current = started.sessionId;
                     setQuestions(started.questions);
-                    setTimeLeft(started.questions.length * 100);
+                    startClock(started.questions.length * 100);
                 } catch (err) {
                     if (isAbortError(err)) return;
                     console.error('Error fetching fallback questions:', err);
@@ -138,7 +153,7 @@ export default function TestSimulationPage() {
             setLoading(false);
         }
         load();
-    }, [supabase, getSignal, testId]);
+    }, [supabase, getSignal, testId, startClock]);
 
     // No copying questions out or pasting answers in, for as long as the test
     // page is open (exam, results and review). Covers keyboard shortcuts,
@@ -220,16 +235,22 @@ export default function TestSimulationPage() {
         };
     }, [notifyBlocked]);
 
-    // Timer
+    // Timer: the time left until the deadline, checked every second and as
+    // soon as the student comes back to the page (e.g. from another app).
     useEffect(() => {
         if (submitted || testMode === 'untimed') return;
-        const timer = setInterval(() => {
-            setTimeLeft(prev => {
-                if (prev <= 0) { clearInterval(timer); return 0; }
-                return prev - 1;
-            });
-        }, 1000);
-        return () => clearInterval(timer);
+        const tick = () => {
+            if (deadlineRef.current === null) return;
+            setTimeLeft(Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000)));
+        };
+        const timer = setInterval(tick, 1000);
+        document.addEventListener('visibilitychange', tick);
+        window.addEventListener('focus', tick);
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', tick);
+            window.removeEventListener('focus', tick);
+        };
     }, [submitted, testMode]);
 
     const formatTime = useCallback((seconds: number) => {
@@ -296,6 +317,7 @@ export default function TestSimulationPage() {
         }
         setQuestions(kept.map(({ q }) => ({ ...q, ...key.get(q.id) })));
         setOutcome({ correct: o.correct, incorrect: o.incorrect, unanswered: o.unanswered, score: o.score, maxScore: o.maxScore });
+        setUsedUpNow(o.usedUpNow);
     };
 
     const handleSubmit = () => {
@@ -306,8 +328,17 @@ export default function TestSimulationPage() {
 
     // Per-question timer: give each question a fresh 100s when it becomes active.
     useEffect(() => {
-        if (perQuestionTimer && !submitted) setTimeLeft(100);
-    }, [currentQ, perQuestionTimer, submitted]);
+        if (perQuestionTimer && !submitted) startClock(100);
+    }, [currentQ, perQuestionTimer, submitted, startClock]);
+
+    // Whole-test timer: when the time runs out the test is handed in as it
+    // is, like the real IMAT (no confirmation).
+    useEffect(() => {
+        if (loading || submitted || testMode !== 'timed' || perQuestionTimer || questions.length === 0 || timeLeft > 0) return;
+        addToast('Time’s up. Your test has been handed in.', 'info', 6000);
+        doSubmit();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loading, submitted, testMode, perQuestionTimer, questions.length, timeLeft]);
 
     // Per-question timer: when a question's time runs out, advance to the next
     // one (or auto-submit if it was the last).
@@ -476,6 +507,13 @@ export default function TestSimulationPage() {
                         </div>
                     </div>
 
+                    {usedUpNow > 0 && !pastDate && (
+                        <p className="card-glass text-sm" style={{ padding: 'var(--space-3) var(--space-4)', marginBottom: 'var(--space-6)', color: 'var(--text-secondary)' }}>
+                            {usedUpNow === 1 ? '1 question' : `${usedUpNow} questions`} from this quiz {usedUpNow === 1 ? 'has' : 'have'} now been used in {usedUpNow === 1 ? 'its' : 'their'} last quiz.
+                            {usedUpNow === 1 ? ' It has' : ' They have'} moved to the quiz’s review list, with {usedUpNow === 1 ? 'its answer' : 'their answers'} and {usedUpNow === 1 ? 'explanation' : 'explanations'}.
+                        </p>
+                    )}
+
                     {/* Review entry: jump to any question, or step through the whole exam */}
                     <h3 style={{ fontSize: 'var(--fs-md)', fontWeight: 600, marginBottom: 'var(--space-2)' }}>Review your exam</h3>
                     <p className="text-secondary" style={{ fontSize: 'var(--fs-sm)', marginBottom: 'var(--space-4)' }}>
@@ -507,9 +545,15 @@ export default function TestSimulationPage() {
                                 Back to Dashboard
                             </button>
                         )}
-                        <button className="btn btn-secondary btn-lg" style={{ flex: 1 }} onClick={() => router.push('/create-test')}>
-                            Take Another Test
-                        </button>
+                        {returnUrl && !pastDate ? (
+                            <button className="btn btn-secondary btn-lg" style={{ flex: 1 }} onClick={() => router.push(returnUrl)}>
+                                Back to Quiz
+                            </button>
+                        ) : (
+                            <button className="btn btn-secondary btn-lg" style={{ flex: 1 }} onClick={() => router.push('/create-test')}>
+                                Take Another Test
+                            </button>
+                        )}
                     </div>
                 </div>
             </div>
@@ -608,7 +652,7 @@ export default function TestSimulationPage() {
                         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                             <span className="badge badge-accent">{q.subject}</span>
                             <span className={`badge ${q.difficulty === 'easy' ? 'badge-success' : q.difficulty === 'hard' ? 'badge-danger' : 'badge-warning'}`}>
-                                {q.difficulty}
+                                {difficultyLabel(q.difficulty)}
                             </span>
                         </div>
                     </div>

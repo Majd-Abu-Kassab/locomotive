@@ -1,0 +1,420 @@
+/* Course quiz setup (QuizSetup.tsx): levels, how many questions, then Start. */
+.qs {
+    text-align: center;
+    padding: var(--space-8) var(--space-4);
+}
+
+.qs-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: rgba(16, 185, 129, 0.15);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto var(--space-4);
+}
+
+.qs-title {
+    font-size: var(--fs-xl);
+    font-weight: 600;
+    margin-bottom: var(--space-2);
+}
+
+.qs-setup {
+    max-width: 720px;
+    margin: var(--space-6) auto 0;
+    text-align: left;
+    /* The level cards stack when the panel itself is narrow (see below). */
+    container-type: inline-size;
+}
+
+.qs-block {
+    margin-bottom: var(--space-6);
+}
+
+.qs-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-3);
+}
+
+.qs-label b {
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.qs-label span {
+    font-size: var(--fs-xs);
+    color: var(--text-tertiary);
+}
+
+/* Level cards */
+.qs-levels {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-3);
+}
+
+.qs-level {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-align: left;
+    border: 1.5px solid var(--border-primary);
+    border-radius: var(--radius-md);
+    padding: var(--space-3) var(--space-4);
+    background: var(--bg-glass);
+    color: var(--text-primary);
+    cursor: pointer;
+    font: inherit;
+    transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.qs-level:hover:not(:disabled) {
+    border-color: var(--border-accent);
+}
+
+.qs-level.on {
+    border-color: var(--brand-accent);
+    background: rgba(109, 92, 232, 0.1);
+    box-shadow: 0 0 0 3px rgba(109, 92, 232, 0.12);
+}
+
+.qs-level:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.qs-level-top {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 600;
+}
+
+.qs-level-name {
+    white-space: nowrap;
+}
+
+.qs-level-count {
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+.qs-level-desc {
+    font-size: var(--fs-xs);
+    color: var(--text-secondary);
+    line-height: 1.4;
+}
+
+.qs-check {
+    margin-left: auto;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1.5px solid var(--border-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    flex-shrink: 0;
+}
+
+.qs-level.on .qs-check {
+    background: var(--brand-accent);
+    border-color: var(--brand-accent);
+}
+
+/* Signal bars: one, two or three lit, in the level's colour. */
+.qs-bars {
+    display: inline-flex;
+    gap: 2px;
+    align-items: flex-end;
+    height: 14px;
+}
+
+.qs-bars i {
+    display: block;
+    width: 4px;
+    border-radius: 1px;
+    background: var(--border-secondary);
+}
+
+.qs-bars i:nth-child(1) { height: 6px; }
+.qs-bars i:nth-child(2) { height: 10px; }
+.qs-bars i:nth-child(3) { height: 14px; }
+.qs-bars.easy i:nth-child(1) { background: var(--color-success); }
+.qs-bars.medium i:nth-child(-n+2) { background: var(--color-warning); }
+.qs-bars.hard i { background: var(--color-danger); }
+
+.qs-hint {
+    font-size: var(--fs-xs);
+    color: var(--color-danger);
+    margin-top: var(--space-2);
+    min-height: 1em;
+}
+
+/* How many questions */
+.qs-count {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.qs-chip {
+    border: 1.5px solid var(--border-primary);
+    background: var(--bg-glass);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 8px 16px;
+    font: inherit;
+    font-weight: 600;
+    font-size: var(--fs-sm);
+    cursor: pointer;
+    transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.qs-chip:hover {
+    border-color: var(--border-accent);
+}
+
+.qs-chip.on {
+    border-color: var(--brand-accent);
+    background: rgba(109, 92, 232, 0.1);
+    color: var(--text-accent);
+}
+
+.qs-custom {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1.5px solid var(--border-primary);
+    border-radius: var(--radius-sm);
+    padding: 3px 6px 3px 12px;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+}
+
+.qs-custom.on {
+    border-color: var(--brand-accent);
+    background: rgba(109, 92, 232, 0.1);
+}
+
+.qs-custom input {
+    width: 64px;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: 600;
+    color: var(--text-primary);
+    outline: none;
+    padding: 5px 0;
+    text-align: center;
+}
+
+/* The 4-uses note */
+.qs-note {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
+    background: var(--bg-glass);
+    border: 1px dashed var(--border-accent);
+    border-radius: var(--radius-md);
+    padding: var(--space-3) var(--space-4);
+    font-size: var(--fs-sm);
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.qs-note b {
+    color: var(--text-primary);
+}
+
+.qs-dots {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+    margin-top: 6px;
+}
+
+.qs-dots i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--brand-accent);
+}
+
+.qs-dots i:nth-child(2) { opacity: 0.75; }
+.qs-dots i:nth-child(3) { opacity: 0.5; }
+.qs-dots i:nth-child(4) { opacity: 0.3; }
+
+/* What was chosen, above Start */
+.qs-summary {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin: 0 0 var(--space-4);
+}
+
+.qs-pill {
+    font-size: var(--fs-xs);
+    color: var(--text-secondary);
+    background: var(--bg-glass);
+    border: 1px solid var(--border-primary);
+    padding: 4px 10px;
+    border-radius: var(--radius-full);
+}
+
+.qs-pill b {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+/* The review list: used-up questions with their answers */
+.qs-review {
+    max-width: 720px;
+    margin: var(--space-6) auto 0;
+    text-align: left;
+    border-top: 1px solid var(--border-primary);
+    padding-top: var(--space-4);
+    /* Answers on show: no selecting or saving them. */
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.qs-review-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+}
+
+.qs-review-toggle span {
+    font-weight: 400;
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+}
+
+.qs-review-toggle svg:last-child {
+    margin-left: auto;
+    transition: transform var(--transition-fast);
+}
+
+.qs-review-toggle[aria-expanded="true"] svg:last-child {
+    transform: rotate(180deg);
+}
+
+.qs-review-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    margin-top: var(--space-4);
+}
+
+.qs-review-q {
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-md);
+    padding: var(--space-4);
+    background: var(--bg-glass);
+}
+
+.qs-review-q-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--space-2);
+    font-size: var(--fs-xs);
+    color: var(--text-tertiary);
+    font-weight: 600;
+}
+
+.qs-review-q img {
+    max-width: 100%;
+    border-radius: var(--radius-sm);
+    margin-top: var(--space-2);
+}
+
+.qs-review-options {
+    list-style: none;
+    margin: var(--space-3) 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.qs-review-options li {
+    display: flex;
+    gap: var(--space-2);
+    align-items: flex-start;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-primary);
+    font-size: var(--fs-sm);
+}
+
+.qs-review-options li.correct {
+    border-color: var(--color-success);
+    background: rgba(16, 185, 129, 0.1);
+}
+
+.qs-review-letter {
+    font-weight: 700;
+    width: 18px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.qs-review-options li.correct .qs-review-letter {
+    color: var(--color-success);
+}
+
+.qs-review-expl {
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+    line-height: 1.6;
+}
+
+.qs-review-expl b {
+    display: block;
+    color: var(--text-primary);
+    margin-bottom: 4px;
+}
+
+/* Too narrow for three cards side by side (a phone, or a small window with
+   the sidebar open): one under the other. */
+@container (max-width: 560px) {
+    .qs-levels {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 640px) {
+    .qs {
+        padding: var(--space-6) var(--space-2);
+    }
+
+    .qs-levels {
+        grid-template-columns: 1fr;
+    }
+}

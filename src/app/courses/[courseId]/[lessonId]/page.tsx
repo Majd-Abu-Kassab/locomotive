@@ -3,7 +3,6 @@
 import { use, useState, useEffect, useMemo } from 'react';
 import AppLayout from '@/components/AppLayout';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
     ArrowLeft, ArrowRight, Play, FileText, CheckCircle2, Circle,
     Loader2, Video, HelpCircle, ChevronRight, Lock
@@ -11,10 +10,11 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
-import { getCourse, getCourseSections, startQuiz, markTopicComplete, markTopicIncomplete, CourseWithModules, TopicWithProgress, CourseSection } from '@/lib/api';
+import { getCourse, getCourseSections, markTopicComplete, markTopicIncomplete, CourseWithModules, TopicWithProgress, CourseSection } from '@/lib/api';
 import { decodeParam } from '@/lib/params';
 import { LessonVideo, LessonFile, LessonDownloadButton } from '@/components/LessonMedia';
 import PdfViewer from '@/components/PdfViewer';
+import QuizSetup from '@/components/QuizSetup';
 import { RichTextPreview } from '@/components/RichTextEditor';
 
 export default function LessonPage({ params }: { params: Promise<{ courseId: string; lessonId: string }> }) {
@@ -24,20 +24,11 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
     const { user, loading: authLoading } = useAuth();
     const supabase = useSupabase();
     const { getSignal } = useAbortController();
-    const router = useRouter();
     const [course, setCourse] = useState<CourseWithModules | null>(null);
     const [sections, setSections] = useState<CourseSection[]>([]);
     const [loading, setLoading] = useState(true);
     const [completing, setCompleting] = useState(false);
     const [topicCompleted, setTopicCompleted] = useState(false);
-
-    // Quiz — launched via the full-screen exam simulator
-    const [quizLoading, setQuizLoading] = useState(false);
-    // The quiz whose Start found no questions (its count may be stale while
-    // the page is open). Keyed by id so it can't carry over to another lesson.
-    const [emptyQuizId, setEmptyQuizId] = useState<string | null>(null);
-    // Why the last Start didn't work (e.g. signed out, or the section is locked).
-    const [quizError, setQuizError] = useState<string | null>(null);
 
     useEffect(() => {
         // Wait for auth to resolve before fetching. Section unlock status is
@@ -108,38 +99,6 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
     useEffect(() => {
         if (topic) setTopicCompleted(topic.completed);
     }, [topic]);
-
-    // Launch the practice quiz in the full-screen exam simulator (same layout,
-    // timer, and results as a real test) by handing it the questions.
-    const startExamQuiz = async () => {
-        if (!course || !topic) return;
-        setQuizLoading(true);
-        setQuizError(null);
-        try {
-            // Only the questions placed in this quiz (admin: Course → Module › Quiz),
-            // from the server, which checks the student may open it.
-            const { sessionId, questions } = await startQuiz(supabase, topic.id);
-            if (!sessionId || questions.length === 0) {
-                setEmptyQuizId(topic.id);
-                setQuizLoading(false);
-                return;
-            }
-            sessionStorage.setItem('test_session_id', sessionId);
-            sessionStorage.setItem('test_questions', JSON.stringify(questions));
-            sessionStorage.setItem('test_mode', 'timed');
-            // Total countdown for the whole quiz (100s × number of questions),
-            // not a per-question timer. Clear any stale per-question flag.
-            sessionStorage.removeItem('test_timer_mode');
-            sessionStorage.setItem('test_name', `${topic.name} — Practice Quiz`);
-            // So submitting the quiz marks this lesson complete.
-            sessionStorage.setItem('test_lesson_id', topic.id);
-            router.push('/test/quiz');
-        } catch (err) {
-            console.error('Error starting quiz:', err);
-            setQuizError(err instanceof Error ? err.message : 'The quiz couldn’t start. Please try again.');
-            setQuizLoading(false);
-        }
-    };
 
     // Watching a lesson video to the end completes the lesson (quizzes do it
     // on submit, in the test page). Never un-completes.
@@ -387,43 +346,10 @@ export default function LessonPage({ params }: { params: Promise<{ courseId: str
                     </div>
                 )}
 
-                {/* Quiz — launches the full-screen exam simulator */}
+                {/* Quiz: set it up, then take it in the full-screen exam simulator */}
                 {topic.lesson_type === 'quiz' && (
                     <div className="card" style={{ marginBottom: 'var(--space-6)' }}>
-                        <div style={{ textAlign: 'center', padding: 'var(--space-8) var(--space-4)' }}>
-                            <div style={{
-                                width: '64px', height: '64px', borderRadius: '50%',
-                                background: 'rgba(16,185,129,0.15)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                margin: '0 auto var(--space-4)',
-                            }}>
-                                <HelpCircle size={28} style={{ color: 'var(--color-success)' }} />
-                            </div>
-                            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 600, marginBottom: 'var(--space-2)' }}>
-                                Practice Quiz — {topic.name}
-                            </h3>
-                            {emptyQuizId === topic.id || topic.question_count === 0 ? (
-                                <p className="text-secondary">
-                                    This quiz doesn’t have any questions yet. Check back soon.
-                                </p>
-                            ) : (
-                                <>
-                                    <p className="text-secondary" style={{ marginBottom: 'var(--space-6)' }}>
-                                        Take this quiz in the full exam interface — timed, one question at a time, with a review at the end.
-                                    </p>
-                                    <button className="btn btn-primary btn-lg" onClick={startExamQuiz} disabled={quizLoading}>
-                                        {quizLoading
-                                            ? <><Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> Starting…</>
-                                            : <>Start Quiz <ArrowRight size={18} /></>}
-                                    </button>
-                                    {quizError && (
-                                        <p role="alert" style={{ color: 'var(--color-danger)', fontSize: 'var(--fs-sm)', marginTop: 'var(--space-3)' }}>
-                                            {quizError}
-                                        </p>
-                                    )}
-                                </>
-                            )}
-                        </div>
+                        <QuizSetup key={topic.id} lessonId={topic.id} quizName={topic.name} />
                     </div>
                 )}
 

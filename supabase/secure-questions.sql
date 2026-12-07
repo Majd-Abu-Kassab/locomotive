@@ -152,39 +152,8 @@ REVOKE EXECUTE ON FUNCTION public.mark_answers(text[], int[]) FROM PUBLIC, anon,
 
 -- ===== 3. Starting a test =====
 
--- A course quiz: the questions placed in it, if the student may open it.
--- Returns { session_id, questions } (session_id null when the quiz is empty).
-CREATE OR REPLACE FUNCTION public.start_quiz(p_lesson_id text)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
-DECLARE
-    v_user uuid := auth.uid();
-    v_module text;
-    v_ids text[];
-    v_session uuid;
-BEGIN
-    IF v_user IS NULL THEN
-        RAISE EXCEPTION 'Sign in to take this quiz.' USING ERRCODE = '28000';
-    END IF;
-    SELECT module_id INTO v_module FROM public.topics WHERE id = p_lesson_id AND lesson_type = 'quiz';
-    IF v_module IS NULL THEN
-        RAISE EXCEPTION 'This quiz can’t be found.' USING ERRCODE = 'P0002';
-    END IF;
-    IF NOT public.is_any_admin() AND NOT public.can_open_module(v_user, v_module) THEN
-        RAISE EXCEPTION 'This quiz is in a part of the course you haven’t unlocked yet.' USING ERRCODE = '42501';
-    END IF;
-
-    SELECT array_agg(id ORDER BY created_at, id) INTO v_ids
-    FROM public.questions WHERE lesson_id = p_lesson_id;
-    IF v_ids IS NULL THEN
-        RETURN jsonb_build_object('session_id', NULL, 'questions', '[]'::jsonb);
-    END IF;
-
-    INSERT INTO public.test_sessions (user_id, question_ids, lesson_id)
-    VALUES (v_user, v_ids, p_lesson_id)
-    RETURNING id INTO v_session;
-    RETURN jsonb_build_object('session_id', v_session, 'questions', public.questions_without_answers(v_ids));
-END;
-$$;
+-- A course quiz: start_quiz now lives in quiz-setup.sql (difficulty levels,
+-- how many questions, 4 uses per question). Run that file after this one.
 
 -- Create Test: a random draw from the chosen courses, topics and untagged
 -- course questions (p_all = every question), with the filters, never from a
@@ -252,73 +221,8 @@ $$;
 
 
 -- ===== 4. Submitting: marked here, then the answers =====
--- p_answers[i] is the option picked for the i-th question of the session
--- (null = unanswered). A test is marked once; sending it again (e.g. after a
--- dropped connection) returns the same result.
-CREATE OR REPLACE FUNCTION public.submit_test(
-    p_session_id uuid,
-    p_answers int[],
-    p_name text,
-    p_duration text,
-    p_mode text
-)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
-DECLARE
-    v_user uuid := auth.uid();
-    s public.test_sessions%ROWTYPE;
-    v_result uuid;
-    v_total int;
-    v_correct int;
-    v_incorrect int;
-    v_unanswered int;
-    v_subjects text[];
-    v_name text;
-BEGIN
-    IF v_user IS NULL THEN
-        RAISE EXCEPTION 'Sign in to submit this test.' USING ERRCODE = '28000';
-    END IF;
-    SELECT * INTO s FROM public.test_sessions
-    WHERE id = p_session_id AND user_id = v_user
-    FOR UPDATE;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'This test can’t be found. Start it again.' USING ERRCODE = 'P0002';
-    END IF;
-    IF s.submitted_at IS NOT NULL AND s.test_result_id IS NOT NULL THEN
-        RETURN public.test_outcome(s.test_result_id);
-    END IF;
-
-    -- Mark each question the session handed out.
-    SELECT count(*),
-           count(*) FILTER (WHERE is_correct),
-           count(*) FILTER (WHERE is_correct = false),
-           count(*) FILTER (WHERE is_correct IS NULL),
-           coalesce(array_agg(DISTINCT subject) FILTER (WHERE subject IS NOT NULL), '{}')
-    INTO v_total, v_correct, v_incorrect, v_unanswered, v_subjects
-    FROM public.mark_answers(s.question_ids, p_answers);
-
-    v_name := left(nullif(btrim(coalesce(p_name, '')), ''), 120);
-    INSERT INTO public.test_results (
-        user_id, name, duration, mode, total_questions, correct, incorrect, unanswered,
-        score, max_score, subjects, source
-    ) VALUES (
-        v_user, coalesce(v_name, 'Practice Test'), left(p_duration, 40),
-        CASE WHEN p_mode = 'untimed' THEN 'untimed' ELSE 'timed' END,
-        v_total, v_correct, v_incorrect, v_unanswered,
-        v_correct * 1.5 - v_incorrect * 0.4, v_total * 1.5, v_subjects, 'mixed'
-    )
-    RETURNING id INTO v_result;
-
-    INSERT INTO public.test_answers (test_result_id, question_id, selected_answer, is_correct, position)
-    SELECT v_result, m.question_id, m.picked, m.is_correct, m.ord - 1
-    FROM public.mark_answers(s.question_ids, p_answers) m;
-
-    UPDATE public.test_sessions
-    SET submitted_at = now(), test_result_id = v_result
-    WHERE id = s.id;
-
-    RETURN public.test_outcome(v_result);
-END;
-$$;
+-- submit_test now lives in quiz-setup.sql (it also counts the question uses
+-- of each course quiz). Run that file after this one.
 
 
 -- ===== 5. Reviewing a past test =====
@@ -334,13 +238,9 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
       AND (r.user_id = auth.uid() OR public.is_any_admin());
 $$;
 
-REVOKE EXECUTE ON FUNCTION public.start_quiz(text) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.start_custom_test(boolean, text[], uuid[], text[], text, text, int) FROM PUBLIC, anon;
-REVOKE EXECUTE ON FUNCTION public.submit_test(uuid, int[], text, text, text) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.test_review_questions(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.start_quiz(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.start_custom_test(boolean, text[], uuid[], text[], text, text, int) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.submit_test(uuid, int[], text, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.test_review_questions(uuid) TO authenticated;
 
 

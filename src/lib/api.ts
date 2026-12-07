@@ -232,11 +232,60 @@ function parseOptions<T extends { options: unknown }>(q: T): T {
     return typeof q.options === 'string' ? { ...q, options: JSON.parse(q.options) } : q;
 }
 
-/** The questions placed in a course quiz, if the student may open it. */
-export async function startQuiz(supabase: SupabaseClient, lessonId: string): Promise<StartedTest> {
-    const { data, error } = await supabase.rpc('start_quiz', { p_lesson_id: lessonId });
+// ===== DIFFICULTY =====
+export type Difficulty = 'easy' | 'medium' | 'hard';
+export const DIFFICULTIES: Difficulty[] = ['easy', 'medium', 'hard'];
+/** The names everyone sees. The database keeps easy / medium / hard. */
+export const DIFFICULTY_LABELS: Record<Difficulty, string> = { easy: 'Easy', medium: 'Moderate', hard: 'Difficult' };
+export const difficultyLabel = (d: string) => DIFFICULTY_LABELS[d as Difficulty] ?? d;
+
+// ===== COURSE QUIZZES: SETUP AND 4 USES PER QUESTION =====
+// supabase/quiz-setup.sql. Each question can be used in a few quizzes
+// (useLimit, 4). Every submitted quiz is one use of each question in it.
+// After the last use a question leaves the student's quizzes and goes to the
+// quiz's review list. Admins aren't limited.
+
+/** What's left in a course quiz for the signed-in student. */
+export interface QuizOverview {
+    /** How many quizzes a question can be used in. */
+    useLimit: number;
+    /** False for admins: nothing runs out. */
+    limited: boolean;
+    total: number;
+    /** Questions used up: in the review list, no longer in quizzes. */
+    usedUp: number;
+    /** Questions still available, per level. */
+    available: Record<Difficulty, number>;
+}
+
+export async function getQuizOverview(supabase: SupabaseClient, lessonId: string): Promise<QuizOverview> {
+    const { data, error } = await supabase.rpc('quiz_overview', { p_lesson_id: lessonId });
+    if (error) throw new Error(error.message);
+    return { useLimit: data.use_limit, limited: data.limited, total: data.total, usedUp: data.used_up, available: data.available };
+}
+
+/**
+ * Starts a course quiz, if the student may open it. With a choice: only the
+ * chosen levels and at most `count` questions (null = all), the least-used
+ * first. Without: every question still available.
+ */
+export async function startQuiz(
+    supabase: SupabaseClient,
+    lessonId: string,
+    choice?: { levels: Difficulty[]; count: number | null },
+): Promise<StartedTest> {
+    const { data, error } = await supabase.rpc('start_quiz', choice
+        ? { p_lesson_id: lessonId, p_levels: choice.levels, p_count: choice.count }
+        : { p_lesson_id: lessonId });
     if (error) throw new Error(error.message);
     return { sessionId: data.session_id, questions: (data.questions as TestQuestion[]).map(parseOptions) };
+}
+
+/** A quiz's used-up questions for the signed-in student, with answers and explanations. */
+export async function getQuizReviewList(supabase: SupabaseClient, lessonId: string): Promise<QuestionRow[]> {
+    const { data, error } = await supabase.rpc('quiz_review_list', { p_lesson_id: lessonId });
+    if (error) throw new Error(error.message);
+    return (data as QuestionRow[]).map(parseOptions);
 }
 
 // ===== CREATE TEST: COURSE › SUBJECT › TOPIC =====
@@ -345,6 +394,8 @@ export interface TestOutcome {
     maxScore: number;
     /** Each marked question's answer and explanation, in the test's order. */
     key: { id: string; correct_answer: number; explanation: string }[];
+    /** Course quizzes: how many questions this submit used up (now in the review list). */
+    usedUpNow: number;
 }
 
 /**
@@ -375,6 +426,7 @@ export async function submitTest(supabase: SupabaseClient, test: {
         score: Number(data.score),
         maxScore: Number(data.max_score),
         key: data.key,
+        usedUpNow: data.used_up_now ?? 0,
     };
 }
 
@@ -1636,6 +1688,37 @@ export async function adminDeleteUser(supabase: SupabaseClient, userId: string):
     const { data, error } = await supabase.rpc('admin_delete_user', { target: userId });
     if (error) throw usersError(error);
     return data ?? {};
+}
+
+/** One course quiz a student has used questions in (supabase/quiz-setup.sql). */
+export interface QuizUse {
+    lesson_id: string;
+    quiz: string;
+    course: string;
+    /** Questions in the quiz now. */
+    questions: number;
+    /** Questions the student has used at least once. */
+    used: number;
+    /** Questions used up (in the student's review list). */
+    used_up: number;
+    last_used_at: string | null;
+}
+
+const quizUsesError = (error: { code?: string; message: string }) =>
+    new Error(error.code === 'PGRST202' ? 'Run supabase/quiz-setup.sql in the Supabase SQL Editor first.' : error.message);
+
+/** A student's quiz uses, per quiz (super admins). */
+export async function adminGetQuizUses(supabase: SupabaseClient, userId: string): Promise<QuizUse[]> {
+    const { data, error } = await supabase.rpc('admin_quiz_uses', { p_user: userId });
+    if (error) throw quizUsesError(error);
+    return data ?? [];
+}
+
+/** Gives a student every use of one quiz's questions back. Returns how many questions had uses. */
+export async function adminResetQuizUses(supabase: SupabaseClient, userId: string, lessonId: string): Promise<number> {
+    const { data, error } = await supabase.rpc('admin_reset_quiz_uses', { p_user: userId, p_lesson_id: lessonId });
+    if (error) throw quizUsesError(error);
+    return data ?? 0;
 }
 
 // ===== SUPPORT MESSAGES =====

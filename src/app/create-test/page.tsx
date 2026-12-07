@@ -7,7 +7,7 @@ import { Clock, Infinity, Check, ArrowRight, Loader2, Lock, ChevronDown } from '
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
-import { getQuestionTopicTree, startCustomTest, PickerCourse } from '@/lib/api';
+import { getQuestionTopicTree, startCustomTest, DIFFICULTY_LABELS, PickerCourse } from '@/lib/api';
 import { topicKey, untaggedKey, subjectKeys, courseKeys, pickFrom, pickLabel } from './topicPick';
 import './create-test.css';
 
@@ -344,7 +344,7 @@ export default function CreateTestPage() {
                                         className={`ct-diff-btn ${difficulty === d ? 'active' : ''}`}
                                         onClick={() => setDifficulty(d)}
                                     >
-                                        {d.charAt(0).toUpperCase() + d.slice(1)}
+                                        {d === 'all' ? 'All' : DIFFICULTY_LABELS[d]}
                                     </button>
                                 ))}
                             </div>

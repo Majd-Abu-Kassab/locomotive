@@ -39,7 +39,8 @@ import {
     CourseWithModules, ModuleWithTopics, TopicWithProgress, QuestionRow, CourseSection, PaymentRow, CouponRow, StudentAccessRow,
     PlatformStats, SubjectPerformance, QuestionAnalytics, StudentSummary,
     AdminRole, ADMIN_ROLE_LABELS, ADMIN_ROLE_DESCRIPTIONS, ROLE_PERMISSIONS, TeamMember, adminSendNotification,
-    adminGetSupportMessages, adminUpdateSupportMessageStatus, SupportMessageRow
+    adminGetSupportMessages, adminUpdateSupportMessageStatus, SupportMessageRow,
+    DIFFICULTY_LABELS, difficultyLabel
 } from '@/lib/api';
 
 type Tab = 'courses' | 'questions' | 'sections' | 'students' | 'users' | 'finance' | 'analytics' | 'team' | 'notifications' | 'support';
@@ -207,14 +208,19 @@ function AddNameRow({ placeholder, label, onAdd }: { placeholder: string; label:
 type Difficulty = 'easy' | 'medium' | 'hard';
 const DIFFICULTIES: Difficulty[] = ['easy', 'medium', 'hard'];
 
-// Optional "difficulty": easy, medium or hard, in any capitals. Returns
-// undefined when not given, null (with an error) when it's something else.
+// The names students see, accepted in files too.
+const DIFFICULTY_NAMES: Record<string, Difficulty> = { moderate: 'medium', difficult: 'hard' };
+
+// Optional "difficulty": easy, medium or hard (or moderate, difficult), in any
+// capitals. Returns undefined when not given, null (with an error) when it's
+// something else.
 function readDifficulty(from: unknown, where: string, errors: string[]): Difficulty | null | undefined {
     const raw = (from && typeof from === 'object' ? (from as { difficulty?: unknown }).difficulty : undefined);
     if (raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim())) return undefined;
-    const value = String(raw).trim().toLowerCase() as Difficulty;
+    const text = String(raw).trim().toLowerCase();
+    const value = (DIFFICULTY_NAMES[text] ?? text) as Difficulty;
     if (DIFFICULTIES.includes(value)) return value;
-    errors.push(`${where}: "difficulty" must be easy, medium or hard (not "${String(raw)}")`);
+    errors.push(`${where}: "difficulty" must be easy, moderate (medium) or difficult (hard), not "${String(raw)}"`);
     return null;
 }
 
@@ -1825,7 +1831,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                                     : <span className="text-secondary">Course bank</span>}
                                             </td>
                                             <td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toPlainText(q.stem)}</td>
-                                            <td><span className={`badge ${q.difficulty === 'easy' ? 'badge-accent' : q.difficulty === 'hard' ? 'badge-danger' : ''}`}>{q.difficulty}</span></td>
+                                            <td><span className={`badge ${q.difficulty === 'easy' ? 'badge-accent' : q.difficulty === 'hard' ? 'badge-danger' : ''}`}>{difficultyLabel(q.difficulty)}</span></td>
                                             <td className="text-xs text-secondary">{q.source}</td>
                                             <td>
                                                 <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
@@ -2283,7 +2289,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                 <div className="input-group">
                                     <label>Difficulty</label>
                                     <select className="select" value={editingQuestion.difficulty || 'medium'} onChange={e => setEditingQuestion({ ...editingQuestion, difficulty: e.target.value as 'easy' | 'medium' | 'hard' })}>
-                                        <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
+                                        {DIFFICULTIES.map(d => <option key={d} value={d}>{DIFFICULTY_LABELS[d]}</option>)}
                                     </select>
                                 </div>
                                 <div className="input-group">
@@ -2512,7 +2518,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                                             <td style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>{q.subject}</td>
                                                             <td className="text-secondary text-sm">{q.topic}</td>
                                                             <td style={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--fs-xs)' }}>{toPlainText(q.stem)}</td>
-                                                            <td><span className={`badge ${q.difficulty === 'easy' ? 'badge-success' : q.difficulty === 'hard' ? 'badge-danger' : ''}`}>{q.difficulty}</span></td>
+                                                            <td><span className={`badge ${q.difficulty === 'easy' ? 'badge-success' : q.difficulty === 'hard' ? 'badge-danger' : ''}`}>{difficultyLabel(q.difficulty)}</span></td>
                                                             <td style={{ textAlign: 'center' }}>{q.totalAttempts}</td>
                                                             <td>
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
@@ -3043,9 +3049,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                             <div className="input-group">
                                 <label htmlFor="import-difficulty">Difficulty</label>
                                 <select id="import-difficulty" className="select" value={importDifficulty} onChange={e => setImportDifficulty(e.target.value as typeof importDifficulty)}>
-                                    <option value="easy">Easy</option>
-                                    <option value="medium">Medium</option>
-                                    <option value="hard">Hard</option>
+                                    {DIFFICULTIES.map(d => <option key={d} value={d}>{DIFFICULTY_LABELS[d]}</option>)}
                                 </select>
                                 <span className="text-xs text-secondary" style={{ marginTop: 4 }}>
                                     For questions without a <code>difficulty</code> in the file.
@@ -3116,7 +3120,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                                 ))}
                                             </ul>
                                             <p style={{ margin: 'var(--space-2) 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)' }}>
-                                                Difficulty: {levels.map(l => `${l.fromFile + l.fromForm} ${l.d}${l.fromForm ? ` (${l.fromFile ? `${l.fromForm} ` : ''}chosen above)` : ''}`).join(' · ')}
+                                                Difficulty: {levels.map(l => `${l.fromFile + l.fromForm} ${DIFFICULTY_LABELS[l.d]}${l.fromForm ? ` (${l.fromFile ? `${l.fromForm} ` : ''}chosen above)` : ''}`).join(' · ')}
                                             </p>
                                         </>
                                     );

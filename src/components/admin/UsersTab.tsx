@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { AlertTriangle, Loader2, RefreshCw, Search, Trash2, UsersRound, X } from 'lucide-react';
+import { AlertTriangle, ListChecks, Loader2, RefreshCw, Search, Trash2, UsersRound, X } from 'lucide-react';
 import { ADMIN_ROLE_LABELS, adminDeleteUser, adminListUsers, type PlatformUser } from '@/lib/api';
 import StudentCell from './StudentCell';
+import QuizUsesModal from './QuizUsesModal';
 
 const PROVIDER_LABEL: Record<string, string> = { google: 'Google', email: 'Email' };
 
@@ -36,6 +37,8 @@ export default function UsersTab({ supabase, currentUserId, toast, onDeleted }: 
     const [deleting, setDeleting] = useState<PlatformUser | null>(null);
     const [typed, setTyped] = useState('');
     const [busy, setBusy] = useState(false);
+    // Whose quiz uses are open (to give some back).
+    const [usesOf, setUsesOf] = useState<PlatformUser | null>(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -90,6 +93,7 @@ export default function UsersTab({ supabase, currentUserId, toast, onDeleted }: 
             <p className="text-secondary text-sm" style={{ marginBottom: 'var(--space-4)' }}>
                 Every account on the platform, newest first. <strong>Delete</strong> removes an account and everything about it for good.
                 Admins can’t be deleted here: remove their role in <strong>Team</strong> first.
+                <strong> Quiz uses</strong> shows which quiz questions a student has used up, and gives a quiz’s uses back.
             </p>
 
             <div style={{ position: 'relative', marginBottom: 'var(--space-3)' }}>
@@ -138,9 +142,14 @@ export default function UsersTab({ supabase, currentUserId, toast, onDeleted }: 
                                                     {ADMIN_ROLE_LABELS[u.admin_role] ?? 'Admin'}
                                                 </span>
                                             ) : (
-                                                <button className="btn btn-ghost btn-sm" style={{ color: 'var(--color-danger)' }} onClick={() => openDelete(u)}>
-                                                    <Trash2 size={14} /> Delete
-                                                </button>
+                                                <span style={{ display: 'inline-flex', gap: 4 }}>
+                                                    <button className="btn btn-ghost btn-sm" onClick={() => setUsesOf(u)} title="See their quiz uses and give some back">
+                                                        <ListChecks size={14} /> Quiz uses
+                                                    </button>
+                                                    <button className="btn btn-ghost btn-sm" style={{ color: 'var(--color-danger)' }} onClick={() => openDelete(u)}>
+                                                        <Trash2 size={14} /> Delete
+                                                    </button>
+                                                </span>
                                             )}
                                         </td>
                                     </tr>
@@ -149,6 +158,10 @@ export default function UsersTab({ supabase, currentUserId, toast, onDeleted }: 
                         </table>
                     </div>
                 </>
+            )}
+
+            {usesOf && (
+                <QuizUsesModal supabase={supabase} user={usesOf} name={fullName(usesOf)} toast={toast} onClose={() => setUsesOf(null)} />
             )}
 
             {/* In <body>: the card's blur would otherwise pin the window to the
