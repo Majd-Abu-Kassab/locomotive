@@ -60,8 +60,9 @@ export function summaryToLearn(explanation: string): string {
     const m = /\*\*\s*(?:📚\s*)?Summary to learn\s*:?\s*\*\*\s*:?/i.exec(explanation || '');
     if (!m) return '';
     let rest = explanation.slice(m.index + m[0].length);
-    // Up to the next bold heading on a line of its own, if there is one.
-    const next = rest.search(/\n\s*\*\*[^*\n]+\*\*\s*:?\s*(\n|$)/);
+    // Up to the next bold heading on a line of its own, or the next paragraph that opens
+    // with a label such as "*Note:*" (these talk about the answer key, not the point to learn).
+    const next = rest.search(/\n\s*\n\s*(?:\*\*?|_)[^*_\n]{1,40}(?:\*\*?|_)|\n\s*\*\*[^*\n]+\*\*\s*:?\s*(?:\n|$)/);
     if (next >= 0) rest = rest.slice(0, next);
     return rest.trim();
 }
