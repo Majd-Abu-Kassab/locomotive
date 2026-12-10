@@ -1,12 +1,14 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { ArrowLeft, Loader2, PartyPopper, Pencil, Clock } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { ArrowLeft, Loader2, PartyPopper, Pencil, Clock, ExternalLink } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useMemotive } from '@/contexts/MemotiveContext';
 import { useToast } from '@/components/Toast';
-import { getStudyCards, getNewStudiedToday, answerCard, StudyCard, NoteRow, MemotiveAccessError } from '@/lib/memotive/api';
+import { getStudyCards, getNewStudiedToday, answerCard, getFlashcardQuestionLink, StudyCard, NoteRow, MemotiveAccessError } from '@/lib/memotive/api';
 import { endOfToday, startOfToday, previewDelays, formatDelay, LEARN_AHEAD_MS, Rating, RATING_LABELS } from '@/lib/memotive/scheduler';
 import { answersMatch } from '@/lib/memotive/content';
 import CardFace from './CardFace';
@@ -240,6 +242,9 @@ export default function StudySession({ deckId, deckName, onExit, onEditNote }: S
             {header}
             <div className="mm-card">
                 <CardFace note={card.note} ord={card.ord} side={revealed ? 'answer' : 'question'} />
+                {revealed && card.note.source_question_id && (
+                    <SourceQuestionLink key={card.id} questionId={card.note.source_question_id} />
+                )}
                 {isTypeIn && (
                     <div className="mm-typed">
                         {!revealed ? (
@@ -284,5 +289,36 @@ export default function StudySession({ deckId, deckName, onExit, onEditNote }: S
                 </div>
             </div>
         </div>
+    );
+}
+
+/**
+ * "See the question" on a card added from a question, once the answer is
+ * showing: opens the student's latest test with it, in review, at that
+ * question. Hidden if the question was removed or they no longer have access,
+ * and on test pages, where the panel can be open during a test.
+ */
+function SourceQuestionLink({ questionId }: { questionId: string }) {
+    const supabase = useSupabase();
+    const onTestPage = usePathname().startsWith('/test/');
+    const [resultId, setResultId] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (onTestPage) return;
+        let cancelled = false;
+        getFlashcardQuestionLink(supabase, questionId)
+            .then(id => { if (!cancelled) setResultId(id); })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, [supabase, questionId, onTestPage]);
+
+    if (!resultId || onTestPage) return null;
+    return (
+        <Link
+            className="mm-source-link"
+            href={`/test/review?result=${encodeURIComponent(resultId)}&question=${encodeURIComponent(questionId)}`}
+        >
+            <ExternalLink size={13} /> See the question
+        </Link>
     );
 }

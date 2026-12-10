@@ -9,6 +9,7 @@ import {
     getMistake, setMistakeReason, setMistakeUnderstood,
     MISTAKE_REASONS, MistakeEntry as Entry, MistakeItem, MistakeReason, MistakeTab,
 } from '@/lib/api';
+import QuestionFlashcard from '@/components/memotive/QuestionFlashcard';
 import { shortDate } from './dates';
 
 const LETTERS = 'ABCDEFGHIJ';
@@ -159,6 +160,7 @@ export default function MistakeEntry({ questionId, onChange, onMoved }: {
                             <RichTextPreview text={q.explanation} />
                         </div>
                     )}
+                    <QuestionFlashcard questionId={questionId} />
 
                     {wrong && (
                         <div className="mk-reasons">

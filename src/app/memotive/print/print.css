@@ -78,6 +78,13 @@
     font-size: 13px;
 }
 
+/* Cards added from a question: where it came from, never the question. */
+.mm-print .source {
+    margin-top: 6px;
+    color: #64748b;
+    font-size: 12px;
+}
+
 @media print {
     html, body {
         background: #ffffff !important;

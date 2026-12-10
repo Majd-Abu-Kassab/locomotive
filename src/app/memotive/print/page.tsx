@@ -6,7 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { RichTextPreview } from '@/components/RichTextEditor';
 import { ClozeText } from '@/components/memotive/CardFace';
-import { getDecks, getNotes, DeckRow, NoteRow } from '@/lib/memotive/api';
+import { getDecks, getNotes, getFlashcardSources, DeckRow, NoteRow } from '@/lib/memotive/api';
 import '@/components/memotive/memotive.css';
 import './print.css';
 
@@ -15,16 +15,24 @@ import './print.css';
  * backup. "Save as PDF" in the browser's print dialog makes the file, so
  * formulas and images come out exactly as on screen.
  */
+type Sources = Map<string, { subject: string; topic: string | null }>;
+
 export default function MemotivePrintPage() {
     const { user, loading: authLoading } = useAuth();
     const userId = user?.id;
     const supabase = useSupabase();
-    const [data, setData] = useState<{ decks: DeckRow[]; notes: NoteRow[] } | 'error' | null>(null);
+    const [data, setData] = useState<{ decks: DeckRow[]; notes: NoteRow[]; sources: Sources } | 'error' | null>(null);
 
     useEffect(() => {
         if (!userId) return;
-        Promise.all([getDecks(supabase, userId), getNotes(supabase, userId)])
-            .then(([decks, notes]) => setData({ decks, notes: notes.reverse() }))
+        Promise.all([
+            getDecks(supabase, userId),
+            getNotes(supabase, userId),
+            // Where cards added from a question came from. Not essential: the
+            // backup still prints without it.
+            getFlashcardSources(supabase).catch((): Sources => new Map()),
+        ])
+            .then(([decks, notes, sources]) => setData({ decks, notes: notes.reverse(), sources }))
             .catch(err => { console.error('Memotive export load error:', err); setData('error'); });
     }, [userId, supabase]);
 
@@ -36,7 +44,11 @@ export default function MemotivePrintPage() {
         return <div className="mm-print"><p>Couldn’t load your cards. Please close this tab and try again.</p></div>;
     }
 
-    const { decks, notes } = data;
+    const { decks, notes, sources } = data;
+    const from = (n: NoteRow) => {
+        const src = sources.get(n.id);
+        return src && <div className="source">From a question · {src.topic ? `${src.subject} › ${src.topic}` : src.subject}</div>;
+    };
 
     const byDeck = decks
         .map(d => ({ deck: d, notes: notes.filter(n => n.deck_id === d.id) }))
@@ -69,11 +81,12 @@ export default function MemotivePrintPage() {
                                         <td colSpan={2} className="mm-content">
                                             <ClozeText text={n.front} active="all" reveal />
                                             {n.back.trim() && <div className="extra"><RichTextPreview text={n.back} /></div>}
+                                            {from(n)}
                                         </td>
                                     ) : (
                                         <>
                                             <td className="mm-content"><RichTextPreview text={n.front} /></td>
-                                            <td className="mm-content"><RichTextPreview text={n.back} /></td>
+                                            <td className="mm-content"><RichTextPreview text={n.back} />{from(n)}</td>
                                         </>
                                     )}
                                 </tr>

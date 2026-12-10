@@ -12,6 +12,7 @@ import { useAbortController, isAbortError } from '@/hooks/useAbortController';
 import { submitTest, getTestReview, markTopicComplete, startCustomTest, difficultyLabel, TestQuestion, TestOutcome } from '@/lib/api';
 import { RichTextPreview } from '@/components/RichTextEditor';
 import { useToast } from '@/components/Toast';
+import QuestionFlashcard from '@/components/memotive/QuestionFlashcard';
 import OptionList from './OptionList';
 import './test-sim.css';
 
@@ -143,7 +144,10 @@ export default function TestSimulationPage() {
         async function load() {
             // /test/review?result=<id>: reopen a past test, already submitted,
             // straight into its results and review (from Previous Tests).
-            const pastId = testId === 'review' ? new URLSearchParams(window.location.search).get('result') : null;
+            // &question=<id> opens the review at that question (a Memotive
+            // card's "See the question" link).
+            const params = new URLSearchParams(window.location.search);
+            const pastId = testId === 'review' ? params.get('result') : null;
             if (pastId) {
                 const past = await getTestReview(supabase, pastId);
                 if (past) {
@@ -162,6 +166,11 @@ export default function TestSimulationPage() {
                         maxScore: Number(past.result.max_score),
                     });
                     setSubmitted(true);
+                    const at = past.questions.findIndex(pq => pq.id === params.get('question'));
+                    if (at >= 0) {
+                        setCurrentQ(at);
+                        setReviewing(true);
+                    }
                 }
                 setLoading(false);
                 return;
@@ -263,7 +272,8 @@ export default function TestSimulationPage() {
     // No copying questions out or pasting answers in, for as long as the test
     // page is open (exam, results and review). Covers keyboard shortcuts,
     // menus, right-click and dragging text. The Memotive panel, which can be
-    // open alongside, keeps normal clipboard use for the student's own cards.
+    // open alongside, and the card form under a reviewed question keep normal
+    // clipboard use for the student's own cards.
     // Selection itself is switched off in test-sim.css, except in highlight mode.
     const lastBlockToastRef = useRef(0);
     const notifyBlocked = useCallback((message: string) => {
@@ -276,7 +286,7 @@ export default function TestSimulationPage() {
     useEffect(() => {
         const inMemotive = (target: EventTarget | null) => {
             const el = target instanceof Element ? target : (target as Node | null)?.parentElement;
-            return !!el?.closest('.mm-panel');
+            return !!el?.closest('.mm-panel, .qf-form');
         };
         const block = (e: Event) => {
             if (inMemotive(e.target)) return;
@@ -847,14 +857,17 @@ export default function TestSimulationPage() {
                             )}
 
                             {review ? (
-                                q.explanation && (
-                                    <div className="test-question-actions">
-                                        <div className="test-explanation">
-                                            <div className="test-explanation-label">Explanation</div>
-                                            <RichTextPreview text={q.explanation} />
+                                <>
+                                    {q.explanation && (
+                                        <div className="test-question-actions">
+                                            <div className="test-explanation">
+                                                <div className="test-explanation-label">Explanation</div>
+                                                <RichTextPreview text={q.explanation} />
+                                            </div>
                                         </div>
-                                    </div>
-                                )
+                                    )}
+                                    <QuestionFlashcard key={q.id} questionId={q.id} />
+                                </>
                             ) : (
                                 <div className="test-question-actions">
                                     <button className={`btn btn-sm ${marked[currentQ] ? 'btn-primary' : 'btn-ghost'}`} onClick={() => toggleMark(currentQ)}>

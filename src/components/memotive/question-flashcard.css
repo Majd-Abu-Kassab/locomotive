@@ -1,0 +1,120 @@
+/* "Add to Memotive" under a reviewed question (QuestionFlashcard.tsx). */
+.qf {
+    margin-top: var(--space-4);
+}
+
+.qf-button {
+    min-height: 44px;
+}
+
+.qf-card {
+    padding: var(--space-4);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-lg);
+    background: var(--bg-secondary);
+}
+
+.qf-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+    font-size: var(--fs-md);
+    color: var(--text-primary);
+}
+
+.qf-chip {
+    flex-shrink: 0;
+    padding: 2px var(--space-3);
+    border-radius: 999px;
+    background: rgba(109, 92, 232, 0.14);
+    color: var(--text-accent);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+}
+
+.qf-label {
+    display: block;
+    margin: var(--space-3) 0 var(--space-1);
+    color: var(--text-tertiary);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.qf-card-head + .qf-label {
+    margin-top: 0;
+}
+
+.qf-face {
+    padding: var(--space-3);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-md);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: var(--fs-sm);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.qf-hint {
+    margin: var(--space-3) 0 0;
+    color: var(--text-secondary);
+    font-size: var(--fs-xs);
+}
+
+.qf-text {
+    width: 100%;
+    resize: vertical;
+    font-family: inherit;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+
+/* The test page and My Mistakes switch selection off; typing needs it. */
+.qf-form textarea,
+.qf-form input {
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+.qf-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+
+.qf-error {
+    margin-top: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    color: var(--text-primary);
+    font-size: var(--fs-sm);
+}
+
+.qf-error a {
+    color: var(--text-accent);
+    font-weight: 600;
+}
+
+.qf-spin {
+    animation: spin 1s linear infinite;
+}
+
+@media (max-width: 640px) {
+    .qf-button {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .qf-actions .btn {
+        min-height: 44px;
+        flex: 1;
+        justify-content: center;
+    }
+}

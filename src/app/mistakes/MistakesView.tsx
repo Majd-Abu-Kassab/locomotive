@@ -135,6 +135,8 @@ export default function MistakesView({ userId }: { userId: string | undefined })
     // is blocked in mistakes.css.
     const lastToastRef = useRef(-Infinity);
     const blockCopy = (e: React.SyntheticEvent) => {
+        // The student's own card form, under an opened entry, works as normal.
+        if (e.target instanceof Element && e.target.closest('.qf-form')) return;
         e.preventDefault();
         if ((e.type === 'copy' || e.type === 'cut') && e.timeStamp - lastToastRef.current > 3000) {
             lastToastRef.current = e.timeStamp;

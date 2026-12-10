@@ -24,6 +24,8 @@ export interface NoteRow {
     front: string;
     back: string;
     source_question_id: string | null;
+    /** The Locomotive-written card it was added from; null when the student wrote it. */
+    source_prepared_card_id?: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -344,4 +346,97 @@ export async function sendReminderIfDue(
 
 export function localDate(d: Date): string {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// ===== FLASHCARD FROM A QUESTION =====
+// In a test's review and in My Mistakes. The prepared card (written by the
+// Locomotive team) is never sent with the question: the browser gets its
+// text only from addQuestionFlashcard, which also creates the student's card.
+
+/** What the button under a reviewed question says. */
+export interface QuestionFlashcardStatus {
+    question_id: string;
+    /** A prepared card exists for this question. */
+    prepared: boolean;
+    /** The Memotive subject the card goes into (Biology, Chemistry…). */
+    subject: string;
+    /** The student's card for it, if they have one. */
+    note_id: string | null;
+    /** The question that card was added from (another one when they share a card). */
+    note_question_id: string | null;
+}
+
+export interface AddedFlashcard {
+    note_id: string;
+    note_question_id: string | null;
+    deck_id: string;
+    deck: string;
+    note_type: NoteType;
+    front: string;
+    back: string;
+    /** False: they already had it, and this is their card. */
+    added: boolean;
+    /** The subject was made for this card (Undo removes it again if empty). */
+    deck_created: boolean;
+}
+
+/** Refusals from addQuestionFlashcard, other than Memotive's free limit. */
+export class FlashcardError extends Error {
+    constructor(public reason: 'not_allowed' | 'none' | 'rate') {
+        super(reason === 'rate'
+            ? 'You’ve added a lot of cards in the last hour. Try again a little later.'
+            : reason === 'none'
+                ? 'This question doesn’t have a ready-made card any more.'
+                : 'This card can’t be added.');
+    }
+}
+
+export async function getQuestionFlashcard(supabase: SupabaseClient, questionId: string): Promise<QuestionFlashcardStatus | null> {
+    const { data, error } = await supabase.rpc('question_flashcards', { p_question_ids: [questionId] });
+    if (error) throw toError(error);
+    return ((data || []) as QuestionFlashcardStatus[])[0] ?? null;
+}
+
+export async function addQuestionFlashcard(supabase: SupabaseClient, questionId: string): Promise<AddedFlashcard> {
+    const { data, error } = await supabase.rpc('add_question_flashcard', { p_question_id: questionId });
+    if (error) {
+        if (error.message.includes('FLASHCARD_RATE_LIMIT')) throw new FlashcardError('rate');
+        if (error.message.includes('FLASHCARD_NONE')) throw new FlashcardError('none');
+        if (error.message.includes('FLASHCARD_NOT_ALLOWED')) throw new FlashcardError('not_allowed');
+        throw toError(error);
+    }
+    return data as AddedFlashcard;
+}
+
+export async function getNote(supabase: SupabaseClient, noteId: string): Promise<NoteRow | null> {
+    const { data, error } = await supabase.from('memotive_notes').select('*').eq('id', noteId).maybeSingle();
+    if (error) throw toError(error);
+    return data;
+}
+
+/** Deletes a subject if it has no cards (Undo of the card that made it). */
+export async function deleteDeckIfEmpty(supabase: SupabaseClient, deckId: string): Promise<void> {
+    const { count, error } = await supabase
+        .from('memotive_notes').select('id', { count: 'exact', head: true }).eq('deck_id', deckId);
+    if (error) throw toError(error);
+    if (count === 0) await deleteDeck(supabase, deckId);
+}
+
+/**
+ * The test to open for a card's "See the question" link: the student's
+ * latest handed-in test with that question. Null hides the link (question
+ * removed, or no access any more).
+ */
+export async function getFlashcardQuestionLink(supabase: SupabaseClient, questionId: string): Promise<string | null> {
+    const { data, error } = await supabase.rpc('flashcard_question_link', { p_question_id: questionId });
+    if (error) throw toError(error);
+    return (data as string | null) ?? null;
+}
+
+/** For the PDF backup: the subject and topic each card's question was in, by card. */
+export async function getFlashcardSources(supabase: SupabaseClient): Promise<Map<string, { subject: string; topic: string | null }>> {
+    const { data, error } = await supabase.rpc('my_flashcard_sources');
+    if (error) throw toError(error);
+    return new Map(((data || []) as { note_id: string; subject: string; topic: string | null }[])
+        .map(r => [r.note_id, { subject: r.subject, topic: r.topic }]));
 }

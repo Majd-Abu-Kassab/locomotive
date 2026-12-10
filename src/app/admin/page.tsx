@@ -8,7 +8,7 @@ import {
     AlertTriangle, Layers, Users, CreditCard, Tag, CheckCircle, XCircle,
     Gift, BarChart2, TrendingUp, TrendingDown, Activity, Award,
     Upload, FileText, Image as ImageIcon, Shield, UserCog, Search, Crown, UsersRound,
-    ArrowLeft, FolderTree, Video, FileQuestion, Bell, Send, MessageSquare, Mail, Tags, Check, GripVertical
+    ArrowLeft, FolderTree, Video, FileQuestion, Bell, Send, MessageSquare, Mail, Tags, Check, GripVertical, Brain
 } from 'lucide-react';
 import { RichTextToolbar, RichTextPreview } from '@/components/RichTextEditor';
 import { useAuth } from '@/contexts/AuthContext';
@@ -21,6 +21,8 @@ import { contentTypeFor, lessonFileMismatch } from '@/lib/courseContent';
 import FileLibrary, { type LibraryQuiz } from '@/components/admin/FileLibrary';
 import StudentCell from '@/components/admin/StudentCell';
 import UsersTab from '@/components/admin/UsersTab';
+import QuestionCardFields, { type QuestionCardFieldsHandle } from '@/components/admin/QuestionCardFields';
+import PreparedCardsModal from '@/components/admin/PreparedCardsModal';
 import { useDragReorder, moveItem, type DropSpot } from '@/components/admin/useDragReorder';
 import {
     getCourses, getAllQuestions, groupLessonsBySubject, adminSaveOrder,
@@ -314,6 +316,8 @@ export default function AdminPage() {
     // Questions tab
     const [questions, setQuestions] = useState<QuestionRow[]>([]);
     const [editingQuestion, setEditingQuestion] = useState<Partial<QuestionRow> | null>(null);
+    const cardFieldsRef = useRef<QuestionCardFieldsHandle>(null);
+    const [cardsOpen, setCardsOpen] = useState(false);
     const [savingQuestion, setSavingQuestion] = useState(false);
     const [questionFilter, setQuestionFilter] = useState('');
     const stemRef = useRef<HTMLTextAreaElement>(null);
@@ -812,8 +816,16 @@ export default function AdminPage() {
             lesson_id: editingQuestion.lesson_id || null,
         });
         if (error) { addToast(error.message, 'error'); } else {
-            addToast('Question saved!', 'success');
+            // Its flashcard needs the question saved first. If the card fails,
+            // the editor stays open so the card text isn't lost.
+            const cardError = await cardFieldsRef.current?.save(editingQuestion.id) ?? null;
             setQuestions(await getAllQuestions(supabase));
+            if (cardError) {
+                addToast(`Question saved, but not its flashcard: ${cardError}`, 'error');
+                setSavingQuestion(false);
+                return;
+            }
+            addToast('Question saved!', 'success');
             setEditingQuestion(null);
             setCourses(await getCourses(supabase)); // quiz question counts
         }
@@ -1717,6 +1729,9 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                 <button className="btn btn-secondary btn-sm" onClick={() => { setTaxonomyCourseId(prev => prev || courses[0]?.id || ''); setTaxonomyOpen(true); }}>
                                     <Tags size={14} /> Subjects &amp; Topics
                                 </button>
+                                <button className="btn btn-secondary btn-sm" onClick={() => setCardsOpen(true)}>
+                                    <Brain size={14} /> Flashcards
+                                </button>
                                 <button className="btn btn-secondary btn-sm" onClick={() => setImportOpen(true)}>
                                     <Upload size={14} /> Import JSON
                                 </button>
@@ -2229,6 +2244,10 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                 </div>
             )}
 
+            {cardsOpen && (
+                <PreparedCardsModal questions={questions} courses={courses} subjects={qSubjects} topics={qTopics} onClose={() => setCardsOpen(false)} />
+            )}
+
             {/* ===== QUESTION EDIT MODAL ===== */}
             {editingQuestion && (
                 <div className="modal-overlay" onClick={() => setEditingQuestion(null)}>
@@ -2375,6 +2394,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                     style={{ resize: 'vertical', fontFamily: 'inherit', borderRadius: '0 0 var(--radius-md) var(--radius-md)' }}
                                 />
                             </div>
+                            <QuestionCardFields ref={cardFieldsRef} questionId={editingQuestion.id || ''} explanation={editingQuestion.explanation || ''} />
                         </div>
                         <button className="btn btn-primary" style={{ width: '100%', marginTop: 'var(--space-5)' }} onClick={handleSaveQuestion} disabled={savingQuestion || !editingQuestion.id || !editingQuestion.stem}>
                             {savingQuestion ? <><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Saving...</> : <><Save size={16} /> Save Question</>}
