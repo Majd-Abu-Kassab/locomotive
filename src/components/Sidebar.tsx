@@ -22,6 +22,7 @@ import {
     X,
     Brain,
     CalendarRange,
+    BookX,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
@@ -51,6 +52,7 @@ const baseNavItems = [
         items: [
             { name: 'Performance', href: '/analytics', icon: BarChart3 },
             { name: 'Previous Tests', href: '/previous-tests', icon: ClipboardList },
+            { name: 'My Mistakes', href: '/mistakes', icon: BookX },
         ],
     },
     {

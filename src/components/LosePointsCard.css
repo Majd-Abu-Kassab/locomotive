@@ -1,0 +1,78 @@
+/* "Why I lose points" on Performance: one bar per reason, one colour. */
+
+.lp-link {
+    color: var(--text-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.lp-bars {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.lp-row {
+    display: grid;
+    grid-template-columns: 180px 1fr 72px;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.lp-name {
+    font-size: var(--fs-sm);
+    color: var(--text-primary);
+}
+
+.lp-track {
+    height: 10px;
+    border-radius: 0 4px 4px 0;
+    background: var(--bg-glass-hover);
+    overflow: hidden;
+}
+
+.lp-fill {
+    display: block;
+    height: 100%;
+    border-radius: 0 4px 4px 0;
+    background: var(--brand-accent);
+}
+
+.lp-value {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text-primary);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.lp-of {
+    font-weight: 400;
+    color: var(--text-tertiary);
+}
+
+.lp-struck {
+    margin-top: var(--space-4);
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+}
+
+.lp-struck strong {
+    color: var(--text-primary);
+}
+
+/* Narrow: the bar drops under the name. */
+@media (max-width: 560px) {
+    .lp-row {
+        grid-template-columns: 1fr auto;
+        row-gap: var(--space-1);
+    }
+
+    .lp-track {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+}

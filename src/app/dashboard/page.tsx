@@ -6,12 +6,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
     TrendingUp, Flame, BookOpen, Target, ArrowRight, Play,
-    Clock, FileText, Zap, Award, Loader2
+    Clock, FileText, Zap, Award, Loader2, BookX
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { isAbortError } from '@/hooks/useAbortController';
-import { getCourses, getTestResults, CourseWithModules, TestResultRow } from '@/lib/api';
+import { getCourses, getTestResults, getMistakesToReview, CourseWithModules, TestResultRow } from '@/lib/api';
 import { getStudyActivity, estimatedScore, studyStreak, studyHours, localDay, IMAT_MAX, StudyDay } from '@/lib/studyStats';
 import './dashboard.css';
 
@@ -24,6 +24,8 @@ export default function DashboardPage() {
     const [lastTest, setLastTest] = useState<TestResultRow | null>(null);
     const [tests, setTests] = useState<TestResultRow[]>([]);
     const [studyDays, setStudyDays] = useState<StudyDay[]>([]);
+    // Wrong answers waiting in My Mistakes; null = couldn’t be loaded.
+    const [mistakesToReview, setMistakesToReview] = useState<number | null>(null);
     const [dataLoading, setDataLoading] = useState(true);
 
     useEffect(() => {
@@ -36,11 +38,13 @@ export default function DashboardPage() {
         async function load() {
             try {
                 if (user) {
-                    const [coursesData, testsData, activity] = await Promise.all([
+                    const [coursesData, testsData, activity, toReview] = await Promise.all([
                         getCourses(supabase, user.id, controller.signal),
                         getTestResults(supabase, user.id, controller.signal),
                         getStudyActivity(supabase, user.id, controller.signal),
+                        getMistakesToReview(supabase).catch(() => null),
                     ]);
+                    setMistakesToReview(toReview);
                     setCourses(coursesData);
                     setTests(testsData);
                     setStudyDays(activity);
@@ -124,6 +128,25 @@ export default function DashboardPage() {
                         <div className="stat-label" title="Time active on lessons, tests, Memotive and the study planner">Total Study Hours</div>
                     </div>
                 </div>
+
+                {/* My Mistakes: how many wrong answers are waiting */}
+                {mistakesToReview !== null && tests.length > 0 && (
+                    <Link href="/mistakes" className="card dash-mistakes">
+                        <span className="dash-mistakes-icon"><BookX size={20} /></span>
+                        <span className="dash-mistakes-text">
+                            <strong>
+                                {mistakesToReview === 0 ? 'No mistakes to review'
+                                    : `${mistakesToReview} ${mistakesToReview === 1 ? 'mistake' : 'mistakes'} to review`}
+                            </strong>
+                            <span className="text-secondary text-sm">
+                                {mistakesToReview === 0
+                                    ? 'You’re all caught up. Wrong answers from your tests will appear in My Mistakes.'
+                                    : 'Go back over the questions you got wrong and find out why.'}
+                            </span>
+                        </span>
+                        <span className="dash-mistakes-go">My Mistakes <ArrowRight size={16} /></span>
+                    </Link>
+                )}
 
                 {/* Main Row: Resume + Last Exam */}
                 <div className="dash-row">

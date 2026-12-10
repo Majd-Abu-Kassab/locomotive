@@ -330,6 +330,155 @@ export async function getEliminationStats(supabase: SupabaseClient): Promise<Eli
     return { overall: { ...zero, ...data?.overall }, subjects: data?.subjects ?? [] };
 }
 
+// ===== MY MISTAKES =====
+// supabase/my-mistakes.sql. Questions the student got wrong or skipped in
+// submitted tests, worked out from their saved answers. Review only.
+export type MistakeReason = 'unknown' | 'misread' | 'careless' | 'guessed' | 'time';
+export type MistakeTab = 'to_review' | 'skipped' | 'understood';
+export const MISTAKE_REASONS: { key: MistakeReason; label: string }[] = [
+    { key: 'unknown', label: 'Didn’t know it' },
+    { key: 'misread', label: 'Misread the question' },
+    { key: 'careless', label: 'Careless' },
+    { key: 'guessed', label: 'Guessed' },
+    { key: 'time', label: 'Ran out of time' },
+];
+
+/** One row of the list: only the first line of the question. */
+export interface MistakeItem {
+    question_id: string;
+    preview: string;
+    /** The question goes on past the first line. */
+    truncated: boolean;
+    subject: string;
+    topic: string | null;
+    /** The test of the attempt shown (the latest wrong one, or latest skip). */
+    test_name: string;
+    at: string;
+    kind: 'wrong' | 'skipped';
+    tab: MistakeTab;
+    times_wrong: number;
+    reason: MistakeReason | null;
+    eliminated_correct: boolean;
+    later_correct: boolean;
+    updated: boolean;
+}
+export interface MistakeCounts { to_review: number; skipped: number; understood: number }
+export interface MistakePage {
+    items: MistakeItem[];
+    /** Per tab, with the other filters applied. */
+    counts: MistakeCounts;
+    /** Entries hidden because the student no longer has access. */
+    locked: number;
+}
+export interface MistakeQuery {
+    tab: MistakeTab;
+    subject?: string | null;
+    topicId?: string | null;
+    testId?: string | null;
+    /** A reason, or 'none' for no reason picked yet. */
+    reason?: MistakeReason | 'none' | null;
+    sort?: 'newest' | 'times_wrong';
+    offset?: number;
+    limit?: number;
+}
+export interface MistakeFilters {
+    subjects: string[];
+    topics: { id: string; name: string; subject: string }[];
+    tests: { id: string; name: string; date: string }[];
+}
+/** One entry, opened: the whole question and the attempt shown. */
+export interface MistakeEntry {
+    question: QuestionRow;
+    subject: string;
+    topic: string | null;
+    test_name: string;
+    at: string;
+    kind: 'wrong' | 'skipped';
+    times_wrong: number;
+    picked: number | null;
+    /** Options struck on that attempt; null = taken before strike-out. */
+    eliminated: number[] | null;
+    eliminated_correct: boolean;
+    later_correct: boolean;
+    reason: MistakeReason | null;
+    understood: boolean;
+    updated: boolean;
+}
+export interface MistakeReasonCounts {
+    /** Questions answered wrongly. */
+    wrong: number;
+    /** …with a reason picked: the ones the shares are worked out from. */
+    counted: number;
+    unknown: number;
+    misread: number;
+    careless: number;
+    guessed: number;
+    time: number;
+    /** Counted ones where the correct option was struck. */
+    eliminated_correct: number;
+}
+export interface MistakeReasonStats {
+    overall: MistakeReasonCounts;
+    subjects: (MistakeReasonCounts & { subject: string })[];
+}
+
+export async function getMistakes(supabase: SupabaseClient, q: MistakeQuery): Promise<MistakePage> {
+    const { data, error } = await supabase.rpc('my_mistakes', {
+        p_tab: q.tab,
+        p_subject: q.subject ?? null,
+        p_topic_id: q.topicId ?? null,
+        p_test_id: q.testId ?? null,
+        p_reason: q.reason ?? null,
+        p_sort: q.sort ?? 'newest',
+        p_offset: q.offset ?? 0,
+        p_limit: q.limit ?? 20,
+    });
+    if (error) throw new Error(error.message);
+    return {
+        items: data?.items ?? [],
+        counts: { to_review: 0, skipped: 0, understood: 0, ...data?.counts },
+        locked: data?.locked ?? 0,
+    };
+}
+
+export async function getMistakeFilters(supabase: SupabaseClient): Promise<MistakeFilters> {
+    const { data, error } = await supabase.rpc('my_mistake_filters');
+    if (error) throw new Error(error.message);
+    return { subjects: data?.subjects ?? [], topics: data?.topics ?? [], tests: data?.tests ?? [] };
+}
+
+/** Wrong answers waiting in To review (the dashboard card). */
+export async function getMistakesToReview(supabase: SupabaseClient): Promise<number> {
+    const { data, error } = await supabase.rpc('my_mistakes_to_review');
+    if (error) throw new Error(error.message);
+    return Number(data ?? 0);
+}
+
+/** Null if there's no such entry (or it's locked). */
+export async function getMistake(supabase: SupabaseClient, questionId: string): Promise<MistakeEntry | null> {
+    const { data, error } = await supabase.rpc('my_mistake', { p_question_id: questionId });
+    if (error) throw new Error(error.message);
+    if (!data) return null;
+    return { ...data, question: parseOptions(data.question) } as MistakeEntry;
+}
+
+export async function setMistakeReason(supabase: SupabaseClient, questionId: string, reason: MistakeReason | null): Promise<void> {
+    const { error } = await supabase.rpc('set_mistake_reason', { p_question_id: questionId, p_reason: reason });
+    if (error) throw new Error(error.message);
+}
+
+export async function setMistakeUnderstood(supabase: SupabaseClient, questionId: string, understood: boolean): Promise<void> {
+    const { error } = await supabase.rpc('set_mistake_understood', { p_question_id: questionId, p_understood: understood });
+    if (error) throw new Error(error.message);
+}
+
+export async function getMistakeReasonStats(supabase: SupabaseClient): Promise<MistakeReasonStats> {
+    const { data, error } = await supabase.rpc('my_mistake_reasons');
+    if (error) throw new Error(error.message);
+    const zero: MistakeReasonCounts = { wrong: 0, counted: 0, unknown: 0, misread: 0, careless: 0, guessed: 0, time: 0, eliminated_correct: 0 };
+    return { overall: { ...zero, ...data?.overall }, subjects: data?.subjects ?? [] };
+}
+
 // ===== CREATE TEST: COURSE › SUBJECT › TOPIC =====
 // Question tags (supabase/question-topics.sql), separate from the lesson structure.
 

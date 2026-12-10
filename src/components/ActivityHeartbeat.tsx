@@ -11,7 +11,7 @@ const PING_EVERY_MS = 5 * 60_000; // at most one ping per 5 minutes of interacti
 // on window, so they still hear them.
 const EVENTS = ['pointerdown', 'keydown', 'scroll', 'wheel', 'touchstart', 'timeupdate'] as const;
 // Pages where active time counts as study time on the dashboard.
-const STUDY_PAGES = /^\/(courses|test|memotive|study-planner|create-test|starter-pack|previous-tests)(\/|$)/;
+const STUDY_PAGES = /^\/(courses|test|memotive|study-planner|create-test|starter-pack|previous-tests|mistakes)(\/|$)/;
 
 /**
  * Keeps the middleware's inactivity timeout honest.

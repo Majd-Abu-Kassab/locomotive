@@ -6,8 +6,9 @@ import { TrendingUp, Target, Award, BarChart3, Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
-import { getTestResults, getEliminationStats, TestResultRow, EliminationStats } from '@/lib/api';
+import { getTestResults, getEliminationStats, getMistakeReasonStats, TestResultRow, EliminationStats, MistakeReasonStats } from '@/lib/api';
 import StrikeOutCard from '@/components/StrikeOutCard';
+import LosePointsCard from '@/components/LosePointsCard';
 
 interface SubjectPerf {
     subject: string;
@@ -33,6 +34,8 @@ export default function AnalyticsPage() {
     const [tests, setTests] = useState<TestResultRow[]>([]);
     // Strike-out numbers; null if they couldn't load (the card is left out).
     const [elimination, setElimination] = useState<EliminationStats | null>(null);
+    // Reasons picked in My Mistakes; null if they couldn’t load (the card is left out).
+    const [reasons, setReasons] = useState<MistakeReasonStats | null>(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -45,16 +48,21 @@ export default function AnalyticsPage() {
         const signal = getSignal();
         async function load() {
             try {
-                const [data, elim] = await Promise.all([
+                const [data, elim, why] = await Promise.all([
                     getTestResults(supabase, userId, signal),
                     getEliminationStats(supabase).catch(err => {
                         console.error('Error fetching strike-out stats:', err);
+                        return null;
+                    }),
+                    getMistakeReasonStats(supabase).catch(err => {
+                        console.error('Error fetching mistake reasons:', err);
                         return null;
                     }),
                 ]);
                 if (signal.aborted) return;
                 setTests(data);
                 setElimination(elim);
+                setReasons(why);
             } catch (err) {
                 if (isAbortError(err)) return;
                 console.error('Error fetching test results:', err);
@@ -225,6 +233,8 @@ export default function AnalyticsPage() {
                                 <div className="stat-label">Total Questions Attempted</div>
                             </div>
                         </div>
+
+                        {reasons && reasons.overall.wrong > 0 && <LosePointsCard stats={reasons} />}
 
                         {elimination && elimination.overall.answers > 0 && <StrikeOutCard stats={elimination} />}
 

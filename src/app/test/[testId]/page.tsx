@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import {
     Clock, Flag, FlagOff, AlertTriangle, StickyNote, ChevronLeft, ChevronRight, Send, X, Loader2,
-    ArrowLeft, Eye, EyeOff
+    ArrowLeft, Eye, EyeOff, BookX
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
@@ -113,6 +113,8 @@ export default function TestSimulationPage() {
     const [returnUrl, setReturnUrl] = useState<string | null>(null);
     // A course quiz: how many of its questions this submit used up.
     const [usedUpNow, setUsedUpNow] = useState(0);
+    // The saved result, once marked (or the past test reopened): for My Mistakes.
+    const [resultId, setResultId] = useState<string | null>(null);
     const { testId } = useParams<{ testId: string }>();
 
     // Load questions from sessionStorage or fallback to DB.
@@ -151,6 +153,7 @@ export default function TestSimulationPage() {
                     setTestName(past.result.name);
                     setTestMode(past.result.mode);
                     setPastDate(past.result.date);
+                    setResultId(pastId);
                     setOutcome({
                         correct: past.result.correct,
                         incorrect: past.result.incorrect,
@@ -442,6 +445,7 @@ export default function TestSimulationPage() {
         setQuestions(kept.map(({ q }) => ({ ...q, ...key.get(q.id) })));
         setOutcome({ correct: o.correct, incorrect: o.incorrect, unanswered: o.unanswered, score: o.score, maxScore: o.maxScore });
         setUsedUpNow(o.usedUpNow);
+        setResultId(o.resultId);
     };
 
     const handleSubmit = () => {
@@ -670,6 +674,15 @@ export default function TestSimulationPage() {
                     <button className="btn btn-primary btn-lg" style={{ width: '100%', marginTop: 'var(--space-4)' }} onClick={() => openReview(0)}>
                         <Eye size={18} /> Review Exam
                     </button>
+                    {resultId && result.incorrect + result.unanswered > 0 && (
+                        <button
+                            className="btn btn-secondary btn-lg"
+                            style={{ width: '100%', marginTop: 'var(--space-3)' }}
+                            onClick={() => router.push(`/mistakes?test=${encodeURIComponent(resultId)}`)}
+                        >
+                            <BookX size={18} /> Review my mistakes from this test
+                        </button>
+                    )}
 
                     <div style={{ display: 'flex', gap: 'var(--space-4)', marginTop: 'var(--space-8)' }}>
                         {pastDate ? (
