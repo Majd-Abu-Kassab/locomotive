@@ -281,11 +281,53 @@ export async function startQuiz(
     return { sessionId: data.session_id, questions: (data.questions as TestQuestion[]).map(parseOptions) };
 }
 
-/** A quiz's used-up questions for the signed-in student, with answers and explanations. */
-export async function getQuizReviewList(supabase: SupabaseClient, lessonId: string): Promise<QuestionRow[]> {
+/** One past quiz attempt at a question: the option picked and the options struck. */
+export interface QuizAttempt {
+    date: string;
+    /** null = not answered. */
+    picked: number | null;
+    /** null = taken before strike-out existed. */
+    eliminated: number[] | null;
+}
+
+/**
+ * A quiz's used-up questions for the signed-in student, with answers,
+ * explanations and each of their past attempts at it (oldest first).
+ */
+export async function getQuizReviewList(supabase: SupabaseClient, lessonId: string): Promise<(QuestionRow & { attempts: QuizAttempt[] })[]> {
     const { data, error } = await supabase.rpc('quiz_review_list', { p_lesson_id: lessonId });
     if (error) throw new Error(error.message);
-    return (data as QuestionRow[]).map(parseOptions);
+    return (data as (QuestionRow & { attempts?: QuizAttempt[] })[]).map(q => ({ ...parseOptions(q), attempts: q.attempts ?? [] }));
+}
+
+// ===== OPTION STRIKE-OUT: PERFORMANCE =====
+// supabase/option-strikeout.sql. Counts over the student's answers since
+// strike-out existed; the page works out the shares.
+export interface EliminationCounts {
+    /** Answers given since strike-out existed (incl. unanswered). */
+    answers: number;
+    /** Answered, and wrong. */
+    wrong: number;
+    /** Wrong, with the correct option struck. */
+    wrong_struck_key: number;
+    /** Wrong, with exactly 3 options struck and the correct one left. */
+    wrong_from_two: number;
+    /** Options struck. */
+    struck: number;
+    /** Options struck that were in fact wrong. */
+    struck_wrong: number;
+}
+export interface EliminationStats {
+    overall: EliminationCounts;
+    /** Per question subject (Biology, Chemistry…; "Other" if untagged). */
+    subjects: (EliminationCounts & { subject: string })[];
+}
+
+export async function getEliminationStats(supabase: SupabaseClient): Promise<EliminationStats> {
+    const { data, error } = await supabase.rpc('my_elimination_stats');
+    if (error) throw new Error(error.message);
+    const zero: EliminationCounts = { answers: 0, wrong: 0, wrong_struck_key: 0, wrong_from_two: 0, struck: 0, struck_wrong: 0 };
+    return { overall: { ...zero, ...data?.overall }, subjects: data?.subjects ?? [] };
 }
 
 // ===== CREATE TEST: COURSE › SUBJECT › TOPIC =====
@@ -401,11 +443,13 @@ export interface TestOutcome {
 /**
  * Hands a test in: the server marks it, saves the result and returns the
  * score with the answers. Sending the same test again returns the same result.
- * answers[i] is the option picked for the i-th question (null = skipped).
+ * answers[i] is the option picked for the i-th question (null = skipped);
+ * eliminated[i] the options the student struck out on it.
  */
 export async function submitTest(supabase: SupabaseClient, test: {
     sessionId: string;
     answers: (number | null)[];
+    eliminated: number[][];
     name: string;
     duration: string;
     mode: 'timed' | 'untimed';
@@ -416,6 +460,7 @@ export async function submitTest(supabase: SupabaseClient, test: {
         p_name: test.name,
         p_duration: test.duration,
         p_mode: test.mode,
+        p_eliminated: test.eliminated,
     });
     if (error) throw new Error(error.message);
     return {
@@ -454,18 +499,20 @@ export async function renameTestResult(supabase: SupabaseClient, resultId: strin
 
 /**
  * A past test rebuilt for review: its questions in the order they were taken
- * and the answer given to each (null = skipped). Questions deleted from the
- * bank since are left out.
+ * and the answer given to each (null = skipped), with the options struck
+ * out on each (empty for tests from before strike-out). Questions deleted
+ * from the bank since are left out.
  */
 export async function getTestReview(supabase: SupabaseClient, resultId: string): Promise<{
     result: TestResultRow;
     questions: QuestionRow[];
     answers: (number | null)[];
+    eliminated: number[][];
 } | null> {
     const [{ data: result }, { data: rows }] = await Promise.all([
         supabase.from('test_results').select('*').eq('id', resultId).maybeSingle(),
         supabase.from('test_answers')
-            .select('question_id, selected_answer, position')
+            .select('question_id, selected_answer, position, eliminated')
             .eq('test_result_id', resultId)
             .order('position', { nullsFirst: false })
             .order('id'),
@@ -480,13 +527,15 @@ export async function getTestReview(supabase: SupabaseClient, resultId: string):
 
     const questions: QuestionRow[] = [];
     const answers: (number | null)[] = [];
+    const eliminated: number[][] = [];
     for (const r of rows) {
         const q = byId.get(r.question_id);
         if (!q) continue;
         questions.push(q);
         answers.push(r.selected_answer);
+        eliminated.push(r.eliminated ?? []);
     }
-    return { result, questions, answers };
+    return { result, questions, answers, eliminated };
 }
 
 // ===== SCHEDULE =====

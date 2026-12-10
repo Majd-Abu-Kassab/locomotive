@@ -143,104 +143,10 @@ END;
 $$;
 
 
--- ===== 5. Submitting: as before, plus a course quiz uses its questions =====
--- Adds "used_up_now": how many of the quiz's questions reached their last use
--- with this submit (they're in the review list from now on).
-CREATE OR REPLACE FUNCTION public.submit_test(
-    p_session_id uuid,
-    p_answers int[],
-    p_name text,
-    p_duration text,
-    p_mode text
-)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
-DECLARE
-    v_user uuid := auth.uid();
-    s public.test_sessions%ROWTYPE;
-    v_result uuid;
-    v_total int;
-    v_correct int;
-    v_incorrect int;
-    v_unanswered int;
-    v_subjects text[];
-    v_name text;
-    v_used_up int := 0;
-BEGIN
-    IF v_user IS NULL THEN
-        RAISE EXCEPTION 'Sign in to submit this test.' USING ERRCODE = '28000';
-    END IF;
-    SELECT * INTO s FROM public.test_sessions
-    WHERE id = p_session_id AND user_id = v_user
-    FOR UPDATE;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'This test can’t be found. Start it again.' USING ERRCODE = 'P0002';
-    END IF;
-    IF s.submitted_at IS NOT NULL AND s.test_result_id IS NOT NULL THEN
-        RETURN public.test_outcome(s.test_result_id);
-    END IF;
-
-    -- Mark each question the session handed out.
-    SELECT count(*),
-           count(*) FILTER (WHERE is_correct),
-           count(*) FILTER (WHERE is_correct = false),
-           count(*) FILTER (WHERE is_correct IS NULL),
-           coalesce(array_agg(DISTINCT subject) FILTER (WHERE subject IS NOT NULL), '{}')
-    INTO v_total, v_correct, v_incorrect, v_unanswered, v_subjects
-    FROM public.mark_answers(s.question_ids, p_answers);
-
-    v_name := left(nullif(btrim(coalesce(p_name, '')), ''), 120);
-    INSERT INTO public.test_results (
-        user_id, name, duration, mode, total_questions, correct, incorrect, unanswered,
-        score, max_score, subjects, source
-    ) VALUES (
-        v_user, coalesce(v_name, 'Practice Test'), left(p_duration, 40),
-        CASE WHEN p_mode = 'untimed' THEN 'untimed' ELSE 'timed' END,
-        v_total, v_correct, v_incorrect, v_unanswered,
-        v_correct * 1.5 - v_incorrect * 0.4, v_total * 1.5, v_subjects, 'mixed'
-    )
-    RETURNING id INTO v_result;
-
-    INSERT INTO public.test_answers (test_result_id, question_id, selected_answer, is_correct, position)
-    SELECT v_result, m.question_id, m.picked, m.is_correct, m.ord - 1
-    FROM public.mark_answers(s.question_ids, p_answers) m;
-
-    -- A course quiz is one use of each of its questions, answered or not.
-    -- Admins' quizzes don't count.
-    IF s.lesson_id IS NOT NULL AND NOT public.is_any_admin() THEN
-        WITH bumped AS (
-            INSERT INTO public.question_uses (user_id, question_id, uses, last_used_at)
-            SELECT v_user, m.question_id, 1, now()
-            FROM public.mark_answers(s.question_ids, p_answers) m
-            ON CONFLICT (user_id, question_id)
-            DO UPDATE SET uses = public.question_uses.uses + 1, last_used_at = now()
-            RETURNING uses
-        )
-        SELECT count(*) FILTER (WHERE uses = public.question_use_limit()) INTO v_used_up FROM bumped;
-    END IF;
-
-    UPDATE public.test_sessions
-    SET submitted_at = now(), test_result_id = v_result
-    WHERE id = s.id;
-
-    RETURN public.test_outcome(v_result) || jsonb_build_object('used_up_now', v_used_up);
-END;
-$$;
-
-
--- ===== 6. The review list: a quiz's used-up questions, with answers =====
-CREATE OR REPLACE FUNCTION public.quiz_review_list(p_lesson_id text)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
-BEGIN
-    PERFORM public.check_quiz_access(p_lesson_id);
-    RETURN (
-        SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.created_at, q.id), '[]'::jsonb)
-        FROM public.questions q
-        JOIN public.question_uses u ON u.question_id = q.id AND u.user_id = auth.uid()
-        WHERE q.lesson_id = p_lesson_id
-          AND u.uses >= public.question_use_limit()
-    );
-END;
-$$;
+-- ===== 5–6. Submitting, and the review list =====
+-- submit_test (it counts the uses) and quiz_review_list now live in
+-- option-strikeout.sql, which also records the options a student struck.
+-- Run that file after this one.
 
 
 -- ===== 7. Admin: a student's quiz uses, and giving a quiz's uses back =====
@@ -294,21 +200,18 @@ $$;
 -- ===== 8. Who can call what =====
 REVOKE EXECUTE ON FUNCTION public.quiz_overview(text) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.start_quiz(text, text[], int) FROM PUBLIC, anon;
-REVOKE EXECUTE ON FUNCTION public.submit_test(uuid, int[], text, text, text) FROM PUBLIC, anon;
-REVOKE EXECUTE ON FUNCTION public.quiz_review_list(text) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.admin_quiz_uses(uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.admin_reset_quiz_uses(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.quiz_overview(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.start_quiz(text, text[], int) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.submit_test(uuid, int[], text, text, text) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.quiz_review_list(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_quiz_uses(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_reset_quiz_uses(uuid, text) TO authenticated;
 
 -- So the API sees the new start_quiz straight away.
 NOTIFY pgrst, 'reload schema';
 
--- Check: should list the six functions and the question_uses table.
+-- Check: should list the functions and the question_uses table
+-- (submit_test and quiz_review_list once option-strikeout.sql has run).
 SELECT 'function' AS kind, p.proname AS name, pg_get_function_identity_arguments(p.oid) AS arguments
 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'public'

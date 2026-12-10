@@ -221,8 +221,9 @@ $$;
 
 
 -- ===== 4. Submitting: marked here, then the answers =====
--- submit_test now lives in quiz-setup.sql (it also counts the question uses
--- of each course quiz). Run that file after this one.
+-- submit_test now lives in option-strikeout.sql (it also counts the question
+-- uses of each course quiz and records struck options). Run quiz-setup.sql,
+-- then option-strikeout.sql, after this one.
 
 
 -- ===== 5. Reviewing a past test =====

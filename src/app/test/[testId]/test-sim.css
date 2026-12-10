@@ -154,7 +154,8 @@
     object-fit: contain;
 }
 
-/* Options */
+/* Options. Each row is the option (picks it) and, while answering, a strike
+   button at its right end (crosses it out). The row draws the box. */
 .test-options {
     display: flex;
     flex-direction: column;
@@ -162,32 +163,48 @@
     margin-bottom: var(--space-6);
 }
 
-.test-option {
+.test-option-row {
     display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-4) var(--space-5);
+    align-items: stretch;
     background: var(--bg-card);
     border: 2px solid var(--border-primary);
     border-radius: var(--radius-lg);
-    cursor: pointer;
-    transition: all var(--transition-fast);
-    color: var(--text-primary);
-    font-family: var(--font-sans);
-    font-size: var(--fs-base);
-    text-align: left;
-    width: 100%;
+    transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-.test-option:hover {
+.test-option-row:not(.review):hover {
     border-color: var(--border-accent);
     background: var(--bg-card-hover);
 }
 
-.test-option.selected {
+.test-option-row.selected,
+.test-option-row.selected:hover {
     border-color: var(--brand-accent);
     background: rgba(109, 92, 232, 0.1);
     box-shadow: 0 0 12px rgba(109, 92, 232, 0.15);
+}
+
+.test-option {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: 44px;
+    padding: var(--space-4) var(--space-5);
+    background: none;
+    border: none;
+    border-radius: calc(var(--radius-lg) - 2px);
+    cursor: pointer;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--fs-base);
+    text-align: left;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.test-option-text {
+    min-width: 0;
 }
 
 .test-option-letter {
@@ -204,60 +221,158 @@
     transition: all var(--transition-fast);
 }
 
-.test-option.selected .test-option-letter {
+.test-option-row.selected .test-option-letter {
     background: var(--brand-accent);
     border-color: var(--brand-accent);
     color: white;
 }
 
+/* Struck out: a line through and dimmed (not colour alone); the letter stays */
+.test-option-row.struck .test-option-letter,
+.test-option-row.struck .test-option-text {
+    text-decoration: line-through;
+    text-decoration-thickness: 2px;
+    opacity: 0.45;
+}
+
+.test-strike-btn {
+    flex: 0 0 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0;
+    background: none;
+    border: none;
+    border-left: 1px solid var(--border-primary);
+    border-radius: 0 calc(var(--radius-lg) - 2px) calc(var(--radius-lg) - 2px) 0;
+    color: var(--text-tertiary);
+    cursor: pointer;
+    transition: color var(--transition-fast), background var(--transition-fast);
+    -webkit-tap-highlight-color: transparent;
+}
+
+.test-strike-btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-glass);
+}
+
+.test-strike-btn[aria-pressed="true"] {
+    color: var(--brand-accent-light);
+    background: rgba(109, 92, 232, 0.1);
+}
+
+.test-strike-ab {
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-decoration: line-through;
+    text-decoration-thickness: 2px;
+}
+
+.test-options-divider {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-1);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+}
+
+.test-options-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border-primary);
+}
+
+/* Read out by screen readers only */
+.test-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
 /* Review mode (after submitting) */
-.test-option.review {
+.test-option-row.review .test-option {
     cursor: default;
 }
 
-.test-option.review:hover {
-    border-color: var(--border-primary);
-    background: var(--bg-card);
-}
-
-.test-option.review.correct,
-.test-option.review.correct:hover {
+.test-option-row.review.correct {
     border-color: var(--color-success);
     background: rgba(16, 185, 129, 0.1);
 }
 
-.test-option.review.incorrect,
-.test-option.review.incorrect:hover {
+.test-option-row.review.incorrect {
     border-color: var(--color-danger);
     background: rgba(239, 68, 68, 0.1);
 }
 
-.test-option.review.correct .test-option-letter {
+.test-option-row.review.correct .test-option-letter {
     background: var(--color-success);
     border-color: var(--color-success);
     color: white;
 }
 
-.test-option.review.incorrect .test-option-letter {
+.test-option-row.review.incorrect .test-option-letter {
     background: var(--color-danger);
     border-color: var(--color-danger);
     color: white;
 }
 
-.test-option-tag {
+.test-option-tags {
     margin-left: auto;
     padding-left: var(--space-3);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.test-option-tag {
     font-size: var(--fs-xs);
     font-weight: 600;
     white-space: nowrap;
 }
 
-.test-option.correct .test-option-tag {
+.test-option-tag.key {
     color: var(--color-success);
 }
 
-.test-option.incorrect .test-option-tag {
+.test-option-tag.pick {
     color: var(--color-danger);
+}
+
+.test-option-tag.struck {
+    color: var(--color-warning);
+    padding: 1px var(--space-2);
+    border: 1px solid currentColor;
+    border-radius: 999px;
+}
+
+/* Amber text needs to be darker to read on a white card */
+:root[data-theme="light"] .test-option-tag.struck {
+    color: #b45309;
+}
+
+.test-struck-note {
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-3);
+    border-radius: var(--radius-lg);
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.3);
+    font-size: var(--fs-sm);
+    line-height: 1.6;
 }
 
 .test-review-verdict {
@@ -680,8 +795,9 @@ body:has(.mm-bubble) .test-results-page {
         display: none;
     }
 
-    /* Keep the answer row readable; the tick/cross in the letter circle says it */
-    .test-option-tag {
+    /* Keep the answer row readable; the tick/cross in the letter circle and
+       the line through a struck option say it */
+    .test-option-tags {
         display: none;
     }
 
@@ -707,6 +823,10 @@ body:has(.mm-bubble) .test-results-page {
     .test-option {
         padding: var(--space-3) var(--space-4);
         gap: var(--space-3);
+    }
+
+    .test-strike-btn {
+        flex-basis: 48px;
     }
 
     .test-bottom-bar {

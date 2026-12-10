@@ -6,7 +6,8 @@ import { TrendingUp, Target, Award, BarChart3, Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
-import { getTestResults, TestResultRow } from '@/lib/api';
+import { getTestResults, getEliminationStats, TestResultRow, EliminationStats } from '@/lib/api';
+import StrikeOutCard from '@/components/StrikeOutCard';
 
 interface SubjectPerf {
     subject: string;
@@ -30,6 +31,8 @@ export default function AnalyticsPage() {
     const supabase = useSupabase();
     const { getSignal } = useAbortController();
     const [tests, setTests] = useState<TestResultRow[]>([]);
+    // Strike-out numbers; null if they couldn't load (the card is left out).
+    const [elimination, setElimination] = useState<EliminationStats | null>(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -42,8 +45,16 @@ export default function AnalyticsPage() {
         const signal = getSignal();
         async function load() {
             try {
-                const data = await getTestResults(supabase, userId, signal);
+                const [data, elim] = await Promise.all([
+                    getTestResults(supabase, userId, signal),
+                    getEliminationStats(supabase).catch(err => {
+                        console.error('Error fetching strike-out stats:', err);
+                        return null;
+                    }),
+                ]);
+                if (signal.aborted) return;
                 setTests(data);
+                setElimination(elim);
             } catch (err) {
                 if (isAbortError(err)) return;
                 console.error('Error fetching test results:', err);
@@ -214,6 +225,8 @@ export default function AnalyticsPage() {
                                 <div className="stat-label">Total Questions Attempted</div>
                             </div>
                         </div>
+
+                        {elimination && elimination.overall.answers > 0 && <StrikeOutCard stats={elimination} />}
 
                         {/* Milestones */}
                         <div className="card">

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import {
     Clock, Flag, FlagOff, AlertTriangle, StickyNote, ChevronLeft, ChevronRight, Send, X, Loader2,
-    ArrowLeft, Check, Eye, EyeOff
+    ArrowLeft, Eye, EyeOff
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
@@ -12,13 +12,66 @@ import { useAbortController, isAbortError } from '@/hooks/useAbortController';
 import { submitTest, getTestReview, markTopicComplete, startCustomTest, difficultyLabel, TestQuestion, TestOutcome } from '@/lib/api';
 import { RichTextPreview } from '@/components/RichTextEditor';
 import { useToast } from '@/components/Toast';
+import OptionList from './OptionList';
 import './test-sim.css';
 
 type AnswerState = { [qIndex: number]: number | null };
 type MarkedState = { [qIndex: number]: boolean };
 type NoteState = { [qIndex: number]: string };
+/** The options struck out on each question (never affects the score). */
+type EliminatedState = { [qIndex: number]: number[] };
 /** The score as the server marked it. */
 type Score = { correct: number; incorrect: number; unanswered: number; score: number; maxScore: number };
+
+// The test in progress is kept in this tab, so reloading the page (or coming
+// back after the connection dropped) carries on where the student was: same
+// questions, answers, flags, notes, struck options and clock. It's cleared
+// once the test is marked, or when the student exits it.
+const ATTEMPT_KEY = 'test_attempt';
+const ATTEMPT_STATE_KEY = 'test_attempt_state';
+interface SavedAttempt {
+    testId: string;
+    sessionId: string;
+    questions: TestQuestion[];
+    mode: 'timed' | 'untimed';
+    name: string;
+    perQ: boolean;
+    lessonId: string | null;
+    returnUrl: string | null;
+    startTime: number;
+    deadline: number | null;
+}
+interface SavedState {
+    sessionId: string;
+    answers: AnswerState;
+    marked: MarkedState;
+    notes: NoteState;
+    eliminated: EliminatedState;
+    currentQ: number;
+    deadline: number | null;
+}
+function saveAttempt(attempt: SavedAttempt) {
+    try {
+        sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify(attempt));
+        sessionStorage.removeItem(ATTEMPT_STATE_KEY);
+    } catch { /* storage off or full: the test goes on, it just won't survive a reload */ }
+}
+function readAttempt(testId: string): { attempt: SavedAttempt; state: SavedState | null } | null {
+    try {
+        const attempt = JSON.parse(sessionStorage.getItem(ATTEMPT_KEY) ?? 'null') as SavedAttempt | null;
+        if (!attempt || attempt.testId !== testId || !attempt.sessionId || !Array.isArray(attempt.questions) || !attempt.questions.length) return null;
+        const state = JSON.parse(sessionStorage.getItem(ATTEMPT_STATE_KEY) ?? 'null') as SavedState | null;
+        return { attempt, state: state?.sessionId === attempt.sessionId ? state : null };
+    } catch {
+        return null;
+    }
+}
+function clearAttempt() {
+    try {
+        sessionStorage.removeItem(ATTEMPT_KEY);
+        sessionStorage.removeItem(ATTEMPT_STATE_KEY);
+    } catch { /* nothing saved */ }
+}
 
 export default function TestSimulationPage() {
     const router = useRouter();
@@ -35,6 +88,7 @@ export default function TestSimulationPage() {
     const [answers, setAnswers] = useState<AnswerState>({});
     const [marked, setMarked] = useState<MarkedState>({});
     const [notes, setNotes] = useState<NoteState>({});
+    const [eliminated, setEliminated] = useState<EliminatedState>({});
     const [showNotes, setShowNotes] = useState(false);
     const [showReport, setShowReport] = useState(false);
     const [timeLeft, setTimeLeft] = useState(100 * 60);
@@ -49,7 +103,10 @@ export default function TestSimulationPage() {
     const [submitError, setSubmitError] = useState<string | null>(null);
     // Why the questions couldn't load.
     const [loadError, setLoadError] = useState<string | null>(null);
-    const [startTime] = useState(Date.now());
+    // When the test started (for the time taken); kept across a reload.
+    const startTimeRef = useRef(0);
+    // True while this tab's test is saved for a reload (see ATTEMPT_KEY).
+    const keepRef = useRef(false);
     // Set when reviewing a past test from Previous Tests (its date taken).
     const [pastDate, setPastDate] = useState<string | null>(null);
     // A course quiz: its lesson page, for "Back to Quiz" on the results.
@@ -90,6 +147,7 @@ export default function TestSimulationPage() {
                 if (past) {
                     setQuestions(past.questions);
                     setAnswers(Object.fromEntries(past.answers.map((a, i) => [i, a])));
+                    setEliminated(Object.fromEntries(past.eliminated.map((e, i) => [i, e])));
                     setTestName(past.result.name);
                     setTestMode(past.result.mode);
                     setPastDate(past.result.date);
@@ -116,6 +174,7 @@ export default function TestSimulationPage() {
             sessionStorage.removeItem('test_lesson_id');
             const storedReturn = sessionStorage.getItem('test_return_url');
             sessionStorage.removeItem('test_return_url');
+            const saved = stored && storedSession ? null : readAttempt(testId);
 
             if (stored && storedSession) {
                 const parsed = JSON.parse(stored);
@@ -128,14 +187,48 @@ export default function TestSimulationPage() {
                 if (storedMode === 'untimed') setTimeLeft(0);
                 else if (perQ) startClock(100); // 100s for the first question
                 else startClock(parsed.length * 100); // 100 seconds per question (IMAT rule)
+                startTimeRef.current = Date.now();
+                keepRef.current = true;
+                saveAttempt({
+                    testId, sessionId: storedSession, questions: parsed, mode: storedMode ?? 'timed',
+                    name: storedName ?? 'Practice Test', perQ, lessonId: lessonIdRef.current,
+                    returnUrl: storedReturn, startTime: startTimeRef.current, deadline: deadlineRef.current,
+                });
                 // Clean up
                 sessionStorage.removeItem('test_questions');
                 sessionStorage.removeItem('test_session_id');
                 sessionStorage.removeItem('test_mode');
                 sessionStorage.removeItem('test_name');
                 sessionStorage.removeItem('test_timer_mode');
+            } else if (saved) {
+                // The page was reloaded mid-test: carry on where the student was.
+                // If the time ran out meanwhile, the test is handed in straight away.
+                const { attempt, state } = saved;
+                sessionIdRef.current = attempt.sessionId;
+                lessonIdRef.current = attempt.lessonId;
+                startTimeRef.current = attempt.startTime;
+                keepRef.current = true;
+                setQuestions(attempt.questions);
+                setTestMode(attempt.mode);
+                setTestName(attempt.name);
+                setPerQuestionTimer(attempt.perQ);
+                setReturnUrl(attempt.returnUrl);
+                if (state) {
+                    setAnswers(state.answers);
+                    setMarked(state.marked);
+                    setNotes(state.notes);
+                    setEliminated(state.eliminated);
+                    setCurrentQ(Math.min(Math.max(0, state.currentQ), attempt.questions.length - 1));
+                }
+                const deadline = state?.deadline ?? attempt.deadline;
+                if (attempt.mode === 'untimed') setTimeLeft(0);
+                else if (deadline === null) startClock(attempt.questions.length * 100);
+                else {
+                    deadlineRef.current = deadline;
+                    setTimeLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+                }
             } else {
-                // Fallback (e.g. the page was reloaded): 10 random questions.
+                // Fallback (nothing to carry on with): 10 random questions.
                 lessonIdRef.current = null;
                 const signal = getSignal();
                 try {
@@ -144,6 +237,15 @@ export default function TestSimulationPage() {
                     sessionIdRef.current = started.sessionId;
                     setQuestions(started.questions);
                     startClock(started.questions.length * 100);
+                    startTimeRef.current = Date.now();
+                    if (started.sessionId && started.questions.length) {
+                        keepRef.current = true;
+                        saveAttempt({
+                            testId, sessionId: started.sessionId, questions: started.questions, mode: 'timed',
+                            name: 'Practice Test', perQ: false, lessonId: null, returnUrl: null,
+                            startTime: startTimeRef.current, deadline: deadlineRef.current,
+                        });
+                    }
                 } catch (err) {
                     if (isAbortError(err)) return;
                     console.error('Error fetching fallback questions:', err);
@@ -261,10 +363,28 @@ export default function TestSimulationPage() {
 
     const selectAnswer = (qIndex: number, optionIndex: number) => {
         if (submitted) return;
+        // Picking a struck option restores it in the same step.
+        if (eliminated[qIndex]?.includes(optionIndex)) {
+            setEliminated(prev => ({ ...prev, [qIndex]: (prev[qIndex] ?? []).filter(o => o !== optionIndex) }));
+            setAnswers(prev => ({ ...prev, [qIndex]: optionIndex }));
+            return;
+        }
         setAnswers(prev => ({
             ...prev,
             [qIndex]: prev[qIndex] === optionIndex ? null : optionIndex,
         }));
+    };
+
+    // Strike out an option the student has ruled out, or restore it.
+    // Striking the picked option leaves the question unanswered.
+    const toggleStrike = (qIndex: number, optionIndex: number) => {
+        if (submitted) return;
+        const wasStruck = eliminated[qIndex]?.includes(optionIndex) ?? false;
+        setEliminated(prev => {
+            const rest = (prev[qIndex] ?? []).filter(o => o !== optionIndex);
+            return { ...prev, [qIndex]: wasStruck ? rest : [...rest, optionIndex].sort((a, b) => a - b) };
+        });
+        if (!wasStruck) setAnswers(prev => (prev[qIndex] === optionIndex ? { ...prev, [qIndex]: null } : prev));
     };
 
     const toggleMark = (qIndex: number) => {
@@ -276,7 +396,7 @@ export default function TestSimulationPage() {
     const doSubmit = async () => {
         if (submitted) return;
         setSubmitted(true);
-        const elapsed = Math.round((Date.now() - startTime) / 1000);
+        const elapsed = Math.round((Date.now() - startTimeRef.current) / 1000);
         durationRef.current = `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
         await markTest();
     };
@@ -290,10 +410,13 @@ export default function TestSimulationPage() {
             const marked = await submitTest(supabase, {
                 sessionId: sessionIdRef.current,
                 answers: questions.map((_, i) => answers[i] ?? null),
+                eliminated: questions.map((_, i) => eliminated[i] ?? []),
                 name: testName,
                 duration: durationRef.current,
                 mode: testMode,
             });
+            keepRef.current = false;
+            clearAttempt();
             applyOutcome(marked);
             if (user && lessonIdRef.current) {
                 await markTopicComplete(supabase, user.id, lessonIdRef.current);
@@ -314,6 +437,7 @@ export default function TestSimulationPage() {
             setAnswers(remap(answers));
             setMarked(remap(marked));
             setNotes(remap(notes));
+            setEliminated(remap(eliminated));
         }
         setQuestions(kept.map(({ q }) => ({ ...q, ...key.get(q.id) })));
         setOutcome({ correct: o.correct, incorrect: o.incorrect, unanswered: o.unanswered, score: o.score, maxScore: o.maxScore });
@@ -330,6 +454,18 @@ export default function TestSimulationPage() {
     useEffect(() => {
         if (perQuestionTimer && !submitted) startClock(100);
     }, [currentQ, perQuestionTimer, submitted, startClock]);
+
+    // Keep the test in progress saved in this tab as the student works
+    // (answers, flags, notes, struck options), for a reload.
+    useEffect(() => {
+        if (!keepRef.current || outcome || !sessionIdRef.current) return;
+        const state: SavedState = {
+            sessionId: sessionIdRef.current, answers, marked, notes, eliminated, currentQ, deadline: deadlineRef.current,
+        };
+        try {
+            sessionStorage.setItem(ATTEMPT_STATE_KEY, JSON.stringify(state));
+        } catch { /* storage off or full: the test goes on, it just won't survive a reload */ }
+    }, [answers, marked, notes, eliminated, currentQ, outcome]);
 
     // Whole-test timer: when the time runs out the test is handed in as it
     // is, like the real IMAT (no confirmation).
@@ -565,6 +701,8 @@ export default function TestSimulationPage() {
     const review = submitted;
     const userAnswer = answers[currentQ];
     const verdict = review ? getQuestionStatus(currentQ) : null;
+    // Review: the student had struck out the right answer.
+    const struckKey = review && q.correct_answer !== undefined && (eliminated[currentQ] ?? []).includes(q.correct_answer);
 
     return (
         <div className={`test-sim ${highlightMode ? 'highlighting' : ''}`}>
@@ -590,7 +728,7 @@ export default function TestSimulationPage() {
                             <ArrowLeft size={16} /> Results
                         </button>
                     ) : (
-                        <button className="btn btn-ghost btn-sm" onClick={() => router.push('/dashboard')} aria-label="Exit" title="Exit">
+                        <button className="btn btn-ghost btn-sm" onClick={() => { clearAttempt(); router.push('/dashboard'); }} aria-label="Exit" title="Exit">
                             <X size={16} /> <span className="test-btn-label">Exit</span>
                         </button>
                     )}
@@ -677,30 +815,23 @@ export default function TestSimulationPage() {
 
                     <div className="test-pane-answers">
                         <div className="test-pane test-pane-scroll" ref={answersPaneRef}>
-                            <div className="test-options">
-                                {q.options.map((opt, i) => {
-                                    const isKey = review && i === q.correct_answer;
-                                    const isWrongPick = review && i === userAnswer && i !== q.correct_answer;
-                                    const reviewClass = review ? `review ${isKey ? 'correct' : ''} ${isWrongPick ? 'incorrect' : ''}` : '';
-                                    return (
-                                        <button
-                                            key={i}
-                                            className={`test-option ${!review && userAnswer === i ? 'selected' : ''} ${reviewClass}`}
-                                            onClick={() => selectAnswer(currentQ, i)}
-                                            disabled={review}
-                                        >
-                                            <span className="test-option-letter">
-                                                {isKey ? <Check size={16} /> : isWrongPick ? <X size={16} /> : String.fromCharCode(65 + i)}
-                                            </span>
-                                            <span><RichTextPreview text={typeof opt === 'string' && opt.match(/^[A-E]\) /) ? opt.substring(3) : String(opt)} /></span>
-                                            {isKey && (
-                                                <span className="test-option-tag">{userAnswer === i ? 'Your answer · Correct' : 'Correct answer'}</span>
-                                            )}
-                                            {isWrongPick && <span className="test-option-tag">Your answer</span>}
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                            <OptionList
+                                questionKey={currentQ}
+                                options={q.options}
+                                review={review}
+                                picked={userAnswer}
+                                correct={q.correct_answer}
+                                eliminated={eliminated[currentQ] ?? []}
+                                onSelect={i => selectAnswer(currentQ, i)}
+                                onStrike={i => toggleStrike(currentQ, i)}
+                            />
+
+                            {struckKey && (
+                                <div className="test-struck-note">
+                                    <strong>You eliminated the correct answer.</strong>
+                                    {verdict === 'incorrect' && ' This is counted separately in Performance.'}
+                                </div>
+                            )}
 
                             {review ? (
                                 q.explanation && (

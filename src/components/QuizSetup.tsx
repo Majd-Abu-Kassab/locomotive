@@ -6,7 +6,7 @@ import { ArrowRight, Check, ChevronDown, HelpCircle, Loader2, ListChecks } from 
 import { useSupabase } from '@/contexts/SupabaseContext';
 import {
     DIFFICULTIES, DIFFICULTY_LABELS, difficultyLabel, getQuizOverview, getQuizReviewList, startQuiz,
-    type Difficulty, type QuestionRow, type QuizOverview,
+    type Difficulty, type QuestionRow, type QuizAttempt, type QuizOverview,
 } from '@/lib/api';
 import { RichTextPreview } from '@/components/RichTextEditor';
 import './QuizSetup.css';
@@ -253,10 +253,32 @@ export default function QuizSetup({ lessonId, quizName }: { lessonId: string; qu
 }
 
 /** The quiz's used-up questions, each with its answer and explanation. Loaded when opened. */
+const optionLetter = (i: number) => String.fromCharCode(65 + i);
+
+/** One past quiz attempt at a question: the date, the answer and the options struck out. */
+function AttemptLine({ attempt, options, correct }: { attempt: QuizAttempt; options: number; correct: number }) {
+    // Options removed from the question since are left out.
+    const struck = (attempt.eliminated ?? []).filter(i => i >= 0 && i < options);
+    return (
+        <li>
+            <span className="qs-review-attempt-date">
+                {new Date(attempt.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+            </span>
+            <span>
+                {attempt.picked === null
+                    ? 'Not answered'
+                    : `Answered ${optionLetter(attempt.picked)}${attempt.picked === correct ? ' (correct)' : ''}`}
+                {struck.length > 0 && ` · Eliminated ${struck.map(optionLetter).join(', ')}`}
+                {struck.includes(correct) && <strong> · including the correct answer</strong>}
+            </span>
+        </li>
+    );
+}
+
 function ReviewList({ lessonId, count, startOpen }: { lessonId: string; count: number; startOpen: boolean }) {
     const supabase = useSupabase();
     const [open, setOpen] = useState(startOpen);
-    const [questions, setQuestions] = useState<QuestionRow[] | null>(null);
+    const [questions, setQuestions] = useState<(QuestionRow & { attempts: QuizAttempt[] })[] | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
@@ -307,6 +329,14 @@ function ReviewList({ lessonId, count, startOpen }: { lessonId: string; count: n
                                         </li>
                                     ))}
                                 </ul>
+                                {q.attempts.length > 0 && (
+                                    <div className="qs-review-attempts">
+                                        <b>Your quizzes</b>
+                                        <ul>
+                                            {q.attempts.map((a, k) => <AttemptLine key={k} attempt={a} options={q.options.length} correct={q.correct_answer} />)}
+                                        </ul>
+                                    </div>
+                                )}
                                 {q.explanation && (
                                     <div className="qs-review-expl">
                                         <b>Explanation</b>
