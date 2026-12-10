@@ -88,9 +88,11 @@
     text-align: center;
 }
 
+/* Capped, so a long topic or test name doesn’t stretch its filter across the card. */
 .mk-filter {
-    max-width: 100%;
+    max-width: 210px;
     padding-right: var(--space-3);
+    text-overflow: ellipsis;
 }
 
 .mk-filter.set {
@@ -569,6 +571,7 @@
     .mk-filter {
         width: 100%;
         min-width: 0;
+        max-width: none;
     }
 
     .mk-count {
