@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { SupabaseProvider } from "@/contexts/SupabaseContext";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
@@ -17,21 +16,27 @@ export const metadata: Metadata = {
   description: "Premium Learning Management System for IMAT exam preparation. Master Biology, Chemistry, Physics, Mathematics, Logic, and more.",
 };
 
-export default async function RootLayout({
+// Sets <html data-theme> from the loco_theme cookie before the page paints,
+// so the right theme shows with no flash. The theme is done here, in the
+// browser, rather than by reading the cookie on the server: reading cookies
+// in this layout would make every page render on the server for every
+// request, instead of being static HTML Vercel serves without running code.
+// suppressHydrationWarning on <html> is for this attribute, which React
+// didn't render.
+const THEME_SCRIPT = `try{document.documentElement.setAttribute('data-theme',/(?:^|;\\s*)loco_theme=light(?:;|$)/.test(document.cookie)?'light':'dark')}catch(e){}`;
+
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Read the theme cookie server-side so we render `data-theme` in the SSR
-  // HTML. This matches the client exactly (no hydration mismatch) and paints
-  // the right theme immediately (no flash) — no client init script needed.
-  const cookieStore = await cookies();
-  const theme = cookieStore.get("loco_theme")?.value === "light" ? "light" : "dark";
-
   return (
-    <html lang="en" data-theme={theme}>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
-        <ThemeProvider initialTheme={theme}>
+        <ThemeProvider>
           <SupabaseProvider>
             <AuthProvider>
               <ToastProvider>

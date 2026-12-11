@@ -170,6 +170,17 @@
   -webkit-text-fill-color: transparent;
 }
 
+/* The login page's backdrop, behind the sign-in widget. Set here rather
+   than from React's theme so the static HTML paints the right colour
+   before the page's script runs. */
+.login-backdrop {
+  min-height: 100dvh;
+  background: #0E0A26;
+}
+:root[data-theme="light"] .login-backdrop {
+  background: #fff;
+}
+
 /* Reset & Base */
 *,
 *::before,

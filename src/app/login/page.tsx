@@ -128,7 +128,7 @@ export default function LoginPage() {
     }, [signIn, signInWithGoogle, router]);
 
     return (
-        <div style={{ minHeight: '100dvh', background: theme === 'dark' ? '#0E0A26' : '#fff' }}>
+        <div className="login-backdrop">
             <Script
                 src="/embed/signin/signin.js"
                 strategy="afterInteractive"

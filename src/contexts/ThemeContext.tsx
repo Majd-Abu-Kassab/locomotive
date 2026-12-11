@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback, ReactNode } from 'react';
+import { createContext, useContext, useCallback, useSyncExternalStore, ReactNode } from 'react';
 
 type Theme = 'dark' | 'light';
 
@@ -12,39 +12,36 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-// Persist in a cookie (not localStorage) so the server can read it on the next
-// request and render the correct `data-theme` in the SSR HTML — that's what
-// keeps the theme flash-free and hydration-safe. Also mirror it onto <html>
-// immediately for the current page.
-function apply(t: Theme) {
-    if (typeof document === 'undefined') return;
-    document.documentElement.setAttribute('data-theme', t);
-    document.cookie = `loco_theme=${t}; path=/; max-age=31536000; SameSite=Lax`;
+// The theme lives on <html data-theme>. Pages are static HTML (the server
+// doesn't read cookies, so Vercel can serve them without running code), so
+// the server can't know it: THEME_SCRIPT in layout.tsx sets the attribute
+// from the loco_theme cookie before the page paints, and this reads it back.
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
 }
 
-export function ThemeProvider({
-    children,
-    initialTheme,
-}: {
-    children: ReactNode;
-    initialTheme: Theme;
-}) {
-    // Seeded from the server-read cookie, so client and server agree from the
-    // first render — no hydration mismatch.
-    const [theme, setThemeState] = useState<Theme>(initialTheme);
+function readTheme(): Theme {
+    return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+}
 
-    const setTheme = useCallback((t: Theme) => {
-        setThemeState(t);
-        apply(t);
-    }, []);
+// The static HTML is rendered as dark; React swaps to the real theme right
+// after hydrating, without a mismatch.
+const serverTheme = (): Theme => 'dark';
 
-    const toggleTheme = useCallback(() => {
-        setThemeState(prev => {
-            const next: Theme = prev === 'dark' ? 'light' : 'dark';
-            apply(next);
-            return next;
-        });
-    }, []);
+function apply(t: Theme) {
+    document.documentElement.setAttribute('data-theme', t);
+    document.cookie = `loco_theme=${t}; path=/; max-age=31536000; SameSite=Lax`;
+    listeners.forEach(l => l());
+}
+
+export function ThemeProvider({ children }: { children: ReactNode }) {
+    const theme = useSyncExternalStore(subscribe, readTheme, serverTheme);
+
+    const setTheme = useCallback((t: Theme) => apply(t), []);
+    const toggleTheme = useCallback(() => apply(readTheme() === 'dark' ? 'light' : 'dark'), []);
 
     return (
         <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>
