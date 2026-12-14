@@ -105,7 +105,7 @@ export function Welcome({ status, onStart, onDismiss }: { status: NotiveStatus; 
             {status.access === 'free' && (
                 <p className="nv-welcome-free">
                     Free accounts get {status.limits.pages} pages of up to {status.limits.chars} characters each.{' '}
-                    <Link href="/upgrade">Upgrade</Link> for unlimited notes.
+                    <Link href="/upgrade#plans">Upgrade</Link> for unlimited notes.
                 </p>
             )}
             <div className="nv-welcome-actions">

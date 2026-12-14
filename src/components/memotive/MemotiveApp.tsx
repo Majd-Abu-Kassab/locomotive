@@ -165,7 +165,7 @@ function Home({ onStudy, onAdd, onBrowse }: {
             <div className={`mm-plan-bar ${noteCount >= limit ? 'full' : ''}`}>
                 <div style={{ width: `${Math.min(100, (noteCount / limit) * 100)}%` }} />
             </div>
-            <Link href="/upgrade" className="btn btn-ghost btn-sm" onClick={() => setPanelOpen(false)}>
+            <Link href="/upgrade#plans" className="btn btn-ghost btn-sm" onClick={() => setPanelOpen(false)}>
                 <Crown size={14} /> Unlimited
             </Link>
         </div>
@@ -194,7 +194,7 @@ function Home({ onStudy, onAdd, onBrowse }: {
             {lapsed && (
                 <div className="mm-banner">
                     You have <strong>{noteCount}</strong> cards and the free plan studies up to {limit}. Your cards are
-                    safe — browse, edit or download them as a PDF anytime. <Link href="/upgrade" onClick={() => setPanelOpen(false)} style={{ color: 'var(--text-accent)' }}>Unlock unlimited</Link> to
+                    safe — browse, edit or download them as a PDF anytime. <Link href="/upgrade#plans" onClick={() => setPanelOpen(false)} style={{ color: 'var(--text-accent)' }}>Unlock unlimited</Link> to
                     keep studying, or delete cards to get back to {limit}.
                 </div>
             )}

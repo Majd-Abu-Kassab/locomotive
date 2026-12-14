@@ -71,7 +71,7 @@ export default function QuestionFlashcard({ questionId }: { questionId: string }
         if (err instanceof MemotiveAccessError && err.reason === 'limit') {
             setError(<>
                 {err.message} Delete a card in Memotive to free a spot, or{' '}
-                <Link href="/upgrade">unlock unlimited cards</Link>.
+                <Link href="/upgrade#plans">unlock unlimited cards</Link>.
             </>);
         } else {
             setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');

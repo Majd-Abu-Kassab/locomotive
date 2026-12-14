@@ -223,6 +223,18 @@ END;
 $$ LANGUAGE plpgsql IMMUTABLE;
 
 -- ===== 5. Access =====
+-- Monthly subscriptions (subscriptions.sql) also give access. Until that file
+-- has run, sub_covers is a stub that says no; it never replaces the real one.
+DO $stub$
+BEGIN
+    IF to_regprocedure('public.sub_covers(uuid,text)') IS NULL THEN
+        CREATE FUNCTION public.sub_covers(uid uuid, product text)
+        RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';
+        REVOKE EXECUTE ON FUNCTION public.sub_covers(uuid, text) FROM PUBLIC, anon, authenticated;
+    END IF;
+END
+$stub$;
+
 CREATE OR REPLACE FUNCTION public.notive_has_paid(uid uuid)
 RETURNS boolean AS $$
     SELECT EXISTS (
@@ -234,7 +246,7 @@ RETURNS boolean AS $$
           AND cs.includes_notive
     ) OR EXISTS (
         SELECT 1 FROM public.profiles WHERE id = uid AND admin_role IS NOT NULL
-    );
+    ) OR public.sub_covers(uid, 'notive');
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
 -- 'paid', 'free' or 'lapsed' (had paid Notive, doesn't now: read-only).

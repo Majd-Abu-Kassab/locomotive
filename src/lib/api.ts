@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COURSE_CONTENT_BUCKET, uploadPath } from '@/lib/courseContent';
+import { planLabel, type SubscriptionRow } from '@/lib/subscriptions';
 
 function isAbort(error: any) {
     if (!error) return false;
@@ -50,6 +51,8 @@ export interface CourseWithModules {
     total_lessons: number;
     total_questions: number;
     sort_order: number;
+    /** False = view only: students see the course but can't buy it yet. Missing (column not added) counts as on sale. */
+    on_sale?: boolean;
     modules: ModuleWithTopics[];
     completedLessons?: number;
     /** The course's subjects, in order; lessons are grouped by them in each module. */
@@ -1334,6 +1337,14 @@ export async function adminAssignModulesToSection(supabase: SupabaseClient, sect
     return { error: error ? new Error(error.message) : null };
 }
 
+/** Is the course on sale? A course without the column yet (SQL not run) is. */
+export const courseOnSale = (course: { on_sale?: boolean | null } | null | undefined) => course?.on_sale !== false;
+
+export async function adminSetCourseOnSale(supabase: SupabaseClient, courseId: string, onSale: boolean): Promise<{ error: Error | null }> {
+    const { error } = await supabase.from('courses').update({ on_sale: onSale }).eq('id', courseId);
+    return { error: error ? new Error(error.message) : null };
+}
+
 export async function adminUpdateCoursePaymentSettings(supabase: SupabaseClient, courseId: string, settings: {
     expiry_date?: string | null;
     is_installment?: boolean;
@@ -1412,10 +1423,7 @@ export async function adminGetAllPayments(supabase: SupabaseClient, signal?: Abo
         ...row,
         student_email: people.get(row.user_id)?.email ?? undefined,
         student_name: people.get(row.user_id)?.name ?? undefined,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        section_name: (row as any).course_sections?.name,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        course_name: (row as any).course_sections?.courses?.name,
+        ...paymentLabels(row),
     }));
 }
 
@@ -1741,11 +1749,42 @@ export async function getStudentPayments(supabase: SupabaseClient, userId: strin
         paypal_order_id: row.paypal_order_id,
         created_at: row.created_at,
         paid_at: row.paid_at,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        section_name: (row as any).course_sections?.name,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        course_name: (row as any).course_sections?.courses?.name,
+        ...paymentLabels(row),
     }));
+}
+
+export interface AdminSubscriptionRow extends SubscriptionRow {
+    user_id: string;
+    student_email?: string;
+    student_name?: string;
+}
+
+/** Every monthly plan, newest first, with who it belongs to. */
+export async function adminGetSubscriptions(supabase: SupabaseClient, signal?: AbortSignal): Promise<AdminSubscriptionRow[]> {
+    const { data, error } = await supabase
+        .from('subscriptions')
+        .select('id, user_id, plan, price, paypal_subscription_id, status, paid_through, cancelled_at, created_at')
+        .order('created_at', { ascending: false })
+        .abortSignal(signal!);
+    if (error) {
+        throwIfAborted(error, signal);
+        throw new Error(error.message);
+    }
+    const people = await adminGetProfileLabels(supabase, (data || []).map(r => r.user_id), signal);
+    return (data || []).map(row => ({
+        ...(row as AdminSubscriptionRow),
+        student_email: people.get(row.user_id)?.email ?? undefined,
+        student_name: people.get(row.user_id)?.name ?? undefined,
+    }));
+}
+
+/** "Course — Section" for a course-part payment, "Monthly plan — Notive" for a subscription payment. */
+function paymentLabels(row: {
+    subscription_plan?: string | null;
+    course_sections?: { name?: string; courses?: { name?: string } | null } | null;
+}): { course_name?: string; section_name?: string } {
+    if (row.subscription_plan) return { course_name: 'Monthly plan', section_name: planLabel(row.subscription_plan) };
+    return { course_name: row.course_sections?.courses?.name, section_name: row.course_sections?.name };
 }
 
 // ===== ADMIN ROLES & TEAM =====

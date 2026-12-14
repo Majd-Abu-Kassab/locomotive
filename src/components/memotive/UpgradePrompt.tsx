@@ -20,7 +20,7 @@ export default function UpgradePrompt() {
                 Delete a card to free up a spot, or unlock unlimited Memotive. It’s included with course
                 parts marked <strong>Includes Memotive</strong>.
             </p>
-            <Link href="/upgrade" className="btn btn-primary" onClick={() => setPanelOpen(false)}>
+            <Link href="/upgrade#plans" className="btn btn-primary" onClick={() => setPanelOpen(false)}>
                 <Crown size={16} /> Unlock unlimited cards
             </Link>
         </div>

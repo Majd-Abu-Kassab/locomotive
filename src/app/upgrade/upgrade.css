@@ -324,3 +324,227 @@
         transform: none;
     }
 }
+/* ═══ Monthly plans ═══ */
+.plans-section {
+    margin-bottom: var(--space-6);
+    /* Clears the sticky top bar when a link jumps to #plans. */
+    scroll-margin-top: 88px;
+}
+
+.plans-loading {
+    display: flex;
+    justify-content: center;
+    padding: var(--space-8);
+    color: var(--text-tertiary);
+}
+
+.plans-spin {
+    animation: spin 1s linear infinite;
+}
+
+.plans-head h2 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--fs-lg);
+    font-weight: 700;
+    margin-bottom: var(--space-1);
+}
+
+.plans-head h2 svg {
+    color: var(--brand-accent-light);
+}
+
+.plans-head p {
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+    margin-bottom: var(--space-5);
+}
+
+.plans-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+}
+
+.plan-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-5);
+    border: 2px solid var(--border-primary);
+    border-radius: var(--radius-lg);
+    background: var(--bg-glass);
+    transition: border-color var(--transition-base), box-shadow var(--transition-base);
+}
+
+.plan-card.plan-best {
+    border-color: var(--border-accent);
+}
+
+.plan-card.selected {
+    border-color: var(--brand-accent);
+    box-shadow: var(--shadow-glow);
+}
+
+.plan-save {
+    position: absolute;
+    top: -11px;
+    right: var(--space-4);
+    padding: 2px 10px;
+    border-radius: var(--radius-full);
+    background: var(--brand-accent);
+    color: #fff;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+}
+
+.plan-name {
+    font-weight: 600;
+    font-size: var(--fs-md);
+    margin-bottom: var(--space-2);
+}
+
+.plan-price {
+    font-size: var(--fs-2xl);
+    font-weight: 700;
+    margin-bottom: var(--space-3);
+}
+
+.plan-price span {
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+.plan-perks {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    flex: 1;
+}
+
+.plan-perks li {
+    display: flex;
+    gap: var(--space-2);
+    align-items: flex-start;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+}
+
+.plan-perks svg {
+    color: var(--color-success);
+    flex-shrink: 0;
+    margin-top: 3px;
+}
+
+.plan-btn {
+    width: 100%;
+    justify-content: center;
+}
+
+.plan-included {
+    font-size: var(--fs-sm);
+    color: var(--color-success);
+    font-weight: 500;
+    margin: 0;
+}
+
+.plans-checkout {
+    margin-top: var(--space-5);
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--border-primary);
+    max-width: 480px;
+}
+
+.plans-checkout-line {
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+    margin-bottom: var(--space-4);
+}
+
+.plans-checkout-line strong {
+    color: var(--text-primary);
+}
+
+.plans-note {
+    display: flex;
+    gap: var(--space-2);
+    align-items: flex-start;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+    margin: 0;
+}
+
+.plans-note svg {
+    color: var(--color-success);
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.plan-current {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+    padding: var(--space-4) var(--space-5);
+    border: 2px solid var(--border-accent);
+    border-radius: var(--radius-lg);
+    background: var(--bg-glass);
+}
+
+.plan-current-name {
+    font-weight: 700;
+    font-size: var(--fs-md);
+    margin-bottom: var(--space-1);
+}
+
+.plan-current-name span {
+    font-weight: 500;
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+}
+
+.plan-current-state {
+    font-size: var(--fs-sm);
+}
+
+.plan-current-hint {
+    font-size: var(--fs-xs);
+    color: var(--text-tertiary);
+    margin-top: var(--space-1);
+}
+
+@media (max-width: 860px) {
+    .plans-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* A view-only course: shown, but not on sale yet. */
+.course-card.course-card-soon {
+    cursor: default;
+    opacity: 0.75;
+    border-style: dashed;
+}
+
+.course-card.course-card-soon:hover {
+    transform: none;
+    border-color: var(--border-primary);
+    background: var(--bg-glass);
+}
+
+.course-soon-badge {
+    display: inline-block;
+    margin-top: var(--space-2);
+    padding: 2px 8px;
+    border-radius: var(--radius-full);
+    background: rgba(245, 158, 11, 0.15);
+    color: var(--color-warning);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+}

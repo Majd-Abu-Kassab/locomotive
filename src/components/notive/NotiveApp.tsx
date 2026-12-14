@@ -601,7 +601,7 @@ export default function NotiveApp() {
                     <button type="button" className="nv-foot-btn" onClick={() => void exportPdf('all')}><Printer size={15} /> Export all</button>
                     {free && (
                         <span className="nv-usage" title="Pages in the bin count too">
-                            {status.pageCount} of {pageCap} pages · <Link href="/upgrade">Upgrade</Link>
+                            {status.pageCount} of {pageCap} pages · <Link href="/upgrade#plans">Upgrade</Link>
                         </span>
                     )}
                 </div>
@@ -618,7 +618,7 @@ export default function NotiveApp() {
                 {readOnly && (
                     <div className="nv-banner">
                         <Lock size={16} />
-                        <span>Your paid Notive has ended, so your notebook is read-only. You can still read, search and export it. <Link href="/upgrade">Renew</Link> to write again.</span>
+                        <span>Your paid Notive has ended, so your notebook is read-only. You can still read, search and export it. <Link href="/upgrade#plans">Renew</Link> to write again.</span>
                     </div>
                 )}
 

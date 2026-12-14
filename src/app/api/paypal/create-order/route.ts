@@ -3,10 +3,7 @@ import { createClient as createSupabaseServer } from '@/lib/supabase-server';
 import { z } from 'zod';
 import { Ratelimit } from '@upstash/ratelimit';
 import { kv } from '@vercel/kv';
-
-const PAYPAL_BASE = process.env.PAYPAL_MODE === 'live'
-    ? 'https://api-m.paypal.com'
-    : 'https://api-m.sandbox.paypal.com';
+import { PAYPAL_BASE, getAccessToken } from '@/lib/paypal';
 
 const CLIENT_ID = process.env.PAYPAL_CLIENT_ID!;
 const SECRET = process.env.PAYPAL_SECRET!;
@@ -24,19 +21,6 @@ const ratelimit = process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN
           analytics: true,
       })
     : null;
-
-async function getAccessToken(): Promise<string> {
-    const res = await fetch(`${PAYPAL_BASE}/v1/oauth2/token`, {
-        method: 'POST',
-        headers: {
-            'Authorization': `Basic ${Buffer.from(`${CLIENT_ID}:${SECRET}`).toString('base64')}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: 'grant_type=client_credentials',
-    });
-    const data = await res.json();
-    return data.access_token;
-}
 
 // POST /api/paypal/create-order
 // Body: { sectionId, currency?, couponCode? }
@@ -84,12 +68,18 @@ export async function POST(req: NextRequest) {
         // --- Resolve price server-side ---
         const { data: section, error: sectionErr } = await supabase
             .from('course_sections')
-            .select('id, name, price, currency, course_id, courses(name)')
+            // courses(*), not courses(name, on_sale): still works before course-on-sale.sql has run.
+            .select('id, name, price, currency, course_id, courses(*)')
             .eq('id', sectionId)
             .single();
 
         if (sectionErr || !section) {
             return NextResponse.json({ error: 'Section not found' }, { status: 404 });
+        }
+
+        // A view-only course (material still being added) can't be bought yet.
+        if ((section.courses as { on_sale?: boolean } | null)?.on_sale === false) {
+            return NextResponse.json({ error: 'This course isn’t on sale yet.' }, { status: 409 });
         }
 
         let finalPrice: number = Number(section.price);

@@ -11,7 +11,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
-import { getCourse, getCourseSections, groupLessonsBySubject, CourseWithModules, CourseSection } from '@/lib/api';
+import { getCourse, getCourseSections, groupLessonsBySubject, courseOnSale, CourseWithModules, CourseSection } from '@/lib/api';
 import { decodeParam } from '@/lib/params';
 
 const lessonTypeIcon: Record<string, React.ReactNode> = {
@@ -92,6 +92,8 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
 
     // Build section → module mapping
     const hasSections = sections.length > 0;
+    // View only: the material is still being added, so nothing can be bought yet.
+    const onSale = courseOnSale(course);
 
     // Map of moduleId → section (null = free/no sections)
     const moduleToSection: Record<string, CourseSection> = {};
@@ -172,12 +174,16 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
                                         </span>
                                     </div>
                                 </div>
-                                <Link href="/upgrade" className="btn btn-sm" style={{
-                                    background: 'var(--color-warning)', color: '#000',
-                                    fontWeight: 700, whiteSpace: 'nowrap',
-                                }}>
-                                    <CreditCard size={14} /> Unlock for €{Number(s.price).toFixed(2)}
-                                </Link>
+                                {onSale ? (
+                                    <Link href="/upgrade" className="btn btn-sm" style={{
+                                        background: 'var(--color-warning)', color: '#000',
+                                        fontWeight: 700, whiteSpace: 'nowrap',
+                                    }}>
+                                        <CreditCard size={14} /> Unlock for €{Number(s.price).toFixed(2)}
+                                    </Link>
+                                ) : (
+                                    <span className="badge badge-warning" style={{ whiteSpace: 'nowrap' }}>Coming soon</span>
+                                )}
                             </div>
                         ))}
                     </div>
@@ -233,7 +239,10 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
                                             }} />
                                         </div>
                                     )}
-                                    {locked && (
+                                    {locked && !onSale && (
+                                        <span className="badge badge-warning" style={{ whiteSpace: 'nowrap' }}>Coming soon</span>
+                                    )}
+                                    {locked && onSale && (
                                         <Link
                                             href="/upgrade"
                                             onClick={e => e.stopPropagation()}
@@ -256,9 +265,13 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
                                         <Lock size={20} style={{ opacity: 0.4 }} />
                                         <span style={{ fontSize: 'var(--fs-sm)' }}>
                                             {module.topics.length} lesson{module.topics.length !== 1 ? 's' : ''} in this module —
-                                            <Link href="/upgrade" style={{ color: 'var(--color-warning)', marginLeft: 4 }}>
-                                                unlock Section {section?.section_number} to access
-                                            </Link>
+                                            {onSale ? (
+                                                <Link href="/upgrade" style={{ color: 'var(--color-warning)', marginLeft: 4 }}>
+                                                    unlock Section {section?.section_number} to access
+                                                </Link>
+                                            ) : (
+                                                <span style={{ marginLeft: 4 }}>available to buy soon</span>
+                                            )}
                                         </span>
                                     </div>
                                 )}

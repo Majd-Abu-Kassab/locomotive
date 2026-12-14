@@ -11,10 +11,12 @@ import { useToast } from '@/components/Toast';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useAbortController, isAbortError } from '@/hooks/useAbortController';
 import {
-    getCourses, getCourseSections, validateCoupon,
+    getCourses, getCourseSections, validateCoupon, courseOnSale,
     CourseWithModules, CourseSection,
 } from '@/lib/api';
 import { PayPalScriptProvider, PayPalButtons } from '@paypal/react-paypal-js';
+import MonthlyPlans from '@/components/upgrade/MonthlyPlans';
+import type { PlanCode } from '@/lib/subscriptions';
 import './upgrade.css';
 
 /* ─── PayPal wrapper ─── */
@@ -126,6 +128,8 @@ function UpgradeContent() {
     const [couponValid, setCouponValid] = useState<boolean | null>(null);
     const [loading, setLoading] = useState(true);
     const [paymentSuccess, setPaymentSuccess] = useState(false);
+    // Only one PayPal checkout at a time: a monthly plan or a course part.
+    const [planCheckout, setPlanCheckout] = useState<PlanCode | null>(null);
 
     useEffect(() => {
         const signal = getSignal();
@@ -244,6 +248,14 @@ function UpgradeContent() {
                     <p>Pay per section and retain access to everything you&apos;ve paid for until the exam date</p>
                 </div>
 
+                {user && (
+                    <MonthlyPlans
+                        userId={user.id}
+                        chosen={planCheckout}
+                        onChoose={plan => { setPlanCheckout(plan); if (plan) setSelectedSection(null); }}
+                    />
+                )}
+
                 <div className="checkout-grid">
 
                     {/* ═══ Left Column ═══ */}
@@ -256,7 +268,14 @@ function UpgradeContent() {
                                 Choose a Course
                             </h3>
                             <div className="course-grid">
-                                {courses.map(course => (
+                                {courses.map(course => !courseOnSale(course) ? (
+                                    // View only: the material is still being added, so it can't be bought yet.
+                                    <div key={course.id} className="course-card course-card-soon" aria-disabled="true">
+                                        <div style={{ fontSize: '1.5rem', marginBottom: 'var(--space-1)' }}>{course.icon}</div>
+                                        <div style={{ fontWeight: 600, fontSize: 'var(--fs-sm)', color: 'var(--text-primary)' }}>{course.name}</div>
+                                        <span className="course-soon-badge">Coming soon</span>
+                                    </div>
+                                ) : (
                                     <button
                                         key={course.id}
                                         onClick={() => setSelectedCourseId(course.id)}
@@ -292,6 +311,7 @@ function UpgradeContent() {
                                                 key={section.id}
                                                 onClick={() => {
                                                     if (!section.unlocked) {
+                                                        setPlanCheckout(null);
                                                         setSelectedSection(section);
                                                         setDiscount(0);
                                                         setCouponCode('');

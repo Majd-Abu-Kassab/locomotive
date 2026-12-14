@@ -8,8 +8,9 @@ import {
     AlertTriangle, Layers, Users, CreditCard, Tag, CheckCircle, XCircle,
     Gift, BarChart2, TrendingUp, TrendingDown, Activity, Award,
     Upload, FileText, Image as ImageIcon, Shield, UserCog, Search, Crown, UsersRound,
-    ArrowLeft, FolderTree, Video, FileQuestion, Bell, Send, MessageSquare, Mail, Tags, Check, GripVertical, Brain, NotebookPen
+    ArrowLeft, FolderTree, Video, FileQuestion, Bell, Send, MessageSquare, Mail, Tags, Check, GripVertical, Brain, NotebookPen, RefreshCw
 } from 'lucide-react';
+import { PLANS, subscriptionLive, subscriptionState } from '@/lib/subscriptions';
 import { RichTextToolbar, RichTextPreview } from '@/components/RichTextEditor';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/Toast';
@@ -32,9 +33,9 @@ import {
     adminSaveQuestion, adminDeleteQuestion, adminBulkImportQuestions, adminMoveQuestions, adminDeleteQuestions,
     getQuestionTaxonomy, adminSaveQuestionSubject, adminDeleteQuestionSubject, adminSaveQuestionTopic, adminDeleteQuestionTopic,
     adminSetQuestionsTopic, QuestionSubjectRow, QuestionTopicRow, adminEnsureQuestionTopics, subjectTopicKey, taxonomyKey,
-    adminSaveSection, adminDeleteSection, adminAssignModulesToSection, adminUpdateCoursePaymentSettings,
+    adminSaveSection, adminDeleteSection, adminAssignModulesToSection, adminUpdateCoursePaymentSettings, adminSetCourseOnSale, courseOnSale,
     adminGetAllStudentAccess, adminGrantAccess, adminRevokeAccess,
-    adminGetAllPayments, adminGetCoupons, adminSaveCoupon, adminToggleCoupon,
+    adminGetAllPayments, adminGetCoupons, adminSaveCoupon, adminToggleCoupon, adminGetSubscriptions, AdminSubscriptionRow,
     adminGetPlatformStats, adminGetSubjectPerformance, adminGetQuestionAnalytics, adminGetStudentRoster,
     adminUploadQuestionImage, adminUploadCourseContent, adminUpdateTopicContent,
     adminGetTeamMembers, adminSetUserRole, adminRemoveUserRole, adminFindUserByEmail,
@@ -325,6 +326,7 @@ export default function AdminPage() {
     const [editingCourse, setEditingCourse] = useState<Partial<CourseWithModules> | null>(null);
     const [editingCourseIsNew, setEditingCourseIsNew] = useState(false); // a new course picks its ID; an existing one keeps it
     const [savingCourse, setSavingCourse] = useState(false);
+    const [savingSaleId, setSavingSaleId] = useState<string | null>(null);
 
     // Modules/Topics state
     const [managingCourseStructure, setManagingCourseStructure] = useState<string | null>(null);
@@ -397,7 +399,8 @@ export default function AdminPage() {
     // Finance tab
     const [payments, setPayments] = useState<PaymentRow[]>([]);
     const [coupons, setCoupons] = useState<CouponRow[]>([]);
-    const [financeSubTab, setFinanceSubTab] = useState<'payments' | 'coupons'>('payments');
+    const [financeSubTab, setFinanceSubTab] = useState<'payments' | 'plans' | 'coupons'>('payments');
+    const [subscriptions, setSubscriptions] = useState<AdminSubscriptionRow[]>([]);
     const [paymentFilter, setPaymentFilter] = useState<string>('all');
     const [newCoupon, setNewCoupon] = useState<Partial<CouponRow>>({ type: 'percentage', value: 10, is_active: true });
     const [savingCoupon, setSavingCoupon] = useState(false);
@@ -516,6 +519,10 @@ export default function AdminPage() {
                     ]);
                     setPayments(p);
                     setCoupons(c);
+                    // Separate, so the payments still show before subscriptions.sql has run.
+                    adminGetSubscriptions(supabase, signal)
+                        .then(setSubscriptions)
+                        .catch(err => { if (!isAbortError(err)) console.error('Subscriptions load error:', err); });
                 }
                 if (tab === 'analytics') {
                     setAnalyticsLoading(true);
@@ -653,6 +660,20 @@ export default function AdminPage() {
             setEditingCourse(null);
         }
         setSavingCourse(false);
+    };
+
+    // On sale ⇄ view only. Saves at once; the table shows the new state only once saved.
+    const handleToggleOnSale = async (course: CourseWithModules) => {
+        const next = !courseOnSale(course);
+        setSavingSaleId(course.id);
+        const { error } = await adminSetCourseOnSale(supabase, course.id, next);
+        if (error) {
+            addToast(error.message, 'error');
+        } else {
+            setCourses(prev => prev.map(c => c.id === course.id ? { ...c, on_sale: next } : c));
+            addToast(next ? `${course.name} is on sale.` : `${course.name} is view only: students can see it but not buy it.`, 'success');
+        }
+        setSavingSaleId(null);
     };
 
     const handleDeleteCourse = async (courseId: string) => {
@@ -1562,7 +1583,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                 </div>
                                 <div className="table-wrapper">
                                     <table>
-                                        <thead><tr><th>Icon</th><th>Name</th><th>ID</th><th>Lessons</th><th>Questions</th><th>Actions</th></tr></thead>
+                                        <thead><tr><th>Icon</th><th>Name</th><th>ID</th><th>Lessons</th><th>Questions</th><th title="View only: students see the course but can't buy it until you put it on sale.">Sale</th><th>Actions</th></tr></thead>
                                         <tbody>
                                             {courses.map(course => {
                                                 // Count live from actual data rather than the static
@@ -1583,6 +1604,21 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                                     <td className="text-secondary text-xs">{course.id}</td>
                                                     <td>{lessonCount}</td>
                                                     <td>{questionCount}</td>
+                                                    <td>
+                                                        <button
+                                                            type="button"
+                                                            role="switch"
+                                                            aria-checked={courseOnSale(course)}
+                                                            aria-label={`${course.name}: ${courseOnSale(course) ? 'on sale' : 'view only'}`}
+                                                            className={`sale-switch ${courseOnSale(course) ? 'on' : ''}`}
+                                                            disabled={savingSaleId === course.id}
+                                                            onClick={() => handleToggleOnSale(course)}
+                                                            title={courseOnSale(course) ? 'Students can buy this course. Click to make it view only.' : 'View only: students see it but can’t buy it. Click to put it on sale.'}
+                                                        >
+                                                            <span className="sale-switch-track"><span className="sale-switch-thumb" /></span>
+                                                            <span className="sale-switch-label">{courseOnSale(course) ? 'On sale' : 'View only'}</span>
+                                                        </button>
+                                                    </td>
                                                     <td>
                                                         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                                                             <button className="btn btn-secondary btn-sm" onClick={() => setManagingCourseStructure(course.id)}><FolderTree size={14} /> Structure</button>
@@ -2070,6 +2106,9 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                             <button className={`btn btn-sm ${financeSubTab === 'payments' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setFinanceSubTab('payments')}>
                                 <CreditCard size={14} /> Payments ({payments.length})
                             </button>
+                            <button className={`btn btn-sm ${financeSubTab === 'plans' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setFinanceSubTab('plans')}>
+                                <RefreshCw size={14} /> Monthly plans ({subscriptions.filter(s => subscriptionLive(s)).length})
+                            </button>
                             <button className={`btn btn-sm ${financeSubTab === 'coupons' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setFinanceSubTab('coupons')}>
                                 <Tag size={14} /> Coupons ({coupons.length})
                             </button>
@@ -2112,7 +2151,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                                             {p.status === 'paid' ? <CheckCircle size={10} style={{ display: 'inline' }} /> : p.status === 'failed' ? <XCircle size={10} style={{ display: 'inline' }} /> : null} {p.status}
                                                         </span>
                                                     </td>
-                                                    <td className="text-xs text-secondary" style={{ maxWidth: 100, overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.paypal_order_id || '—'}</td>
+                                                    <td className="text-xs text-secondary" style={{ maxWidth: 100, overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.paypal_order_id || p.paypal_subscription_id || '—'}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -2120,6 +2159,43 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                 </div>
                                 <p className="text-xs text-secondary" style={{ marginTop: 'var(--space-3)' }}>
                                     Total revenue: <strong>€{totalRevenue.toFixed(2)}</strong> from {payments.filter(p => p.status === 'paid').length} successful payments
+                                </p>
+                            </div>
+                        )}
+
+                        {financeSubTab === 'plans' && (
+                            <div>
+                                <div className="table-wrapper">
+                                    <table>
+                                        <thead><tr><th>Started</th><th>Student</th><th>Plan</th><th>Price</th><th>Status</th><th>Renews / ends</th><th>PayPal ID</th></tr></thead>
+                                        <tbody>
+                                            {subscriptions.length === 0 ? (
+                                                <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--text-tertiary)', padding: 'var(--space-6)' }}>No monthly plans yet</td></tr>
+                                            ) : subscriptions.map(s => {
+                                                const state = subscriptionState(s);
+                                                const label = { renews: 'Active', ends: 'Cancelled', payment: 'Payment failed', ended: 'Ended' }[state];
+                                                const badge = { renews: 'badge-success', ends: 'badge-warning', payment: 'badge-danger', ended: '' }[state];
+                                                return (
+                                                    <tr key={s.id}>
+                                                        <td className="text-xs text-secondary">{new Date(s.created_at).toLocaleDateString()}</td>
+                                                        <td style={{ maxWidth: 220 }}>
+                                                            <StudentCell name={s.student_name} email={s.student_email} userId={s.user_id} />
+                                                        </td>
+                                                        <td className="text-sm">{PLANS[s.plan]?.name ?? s.plan}</td>
+                                                        <td style={{ fontWeight: 600 }}>€{Number(s.price).toFixed(2)}/mo</td>
+                                                        <td><span className={`badge ${badge}`}>{label}</span></td>
+                                                        <td className="text-xs text-secondary">
+                                                            {s.paid_through ? `${state === 'renews' ? 'Renews' : 'Ends'} ${new Date(s.paid_through).toLocaleDateString()}` : '—'}
+                                                        </td>
+                                                        <td className="text-xs text-secondary" style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.paypal_subscription_id}</td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p className="text-xs text-secondary" style={{ marginTop: 'var(--space-3)' }}>
+                                    Each monthly payment also appears under Payments and counts in the revenue totals.
                                 </p>
                             </div>
                         )}

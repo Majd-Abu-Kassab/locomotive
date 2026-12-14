@@ -735,7 +735,7 @@ export default function PageEditor({ userId, page, status, pages, paths, folderP
             </div>
             {free && (atLimit || limitHit) && (
                 <div className="nv-upgrade-line">
-                    You’ve reached the {limitChars}-character limit for free pages. <Link href="/upgrade">Upgrade</Link> to write without limits.
+                    You’ve reached the {limitChars}-character limit for free pages. <Link href="/upgrade#plans">Upgrade</Link> to write without limits.
                 </div>
             )}
 

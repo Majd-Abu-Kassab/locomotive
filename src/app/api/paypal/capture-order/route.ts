@@ -4,13 +4,7 @@ import { createClient as createSupabaseServer } from '@/lib/supabase-server';
 import { z } from 'zod';
 import { Ratelimit } from '@upstash/ratelimit';
 import { kv } from '@vercel/kv';
-
-const PAYPAL_BASE = process.env.PAYPAL_MODE === 'live'
-    ? 'https://api-m.paypal.com'
-    : 'https://api-m.sandbox.paypal.com';
-
-const CLIENT_ID = process.env.PAYPAL_CLIENT_ID!;
-const SECRET = process.env.PAYPAL_SECRET!;
+import { PAYPAL_BASE, getAccessToken } from '@/lib/paypal';
 
 const captureOrderSchema = z.object({
     orderId: z.string().min(1, 'orderId is required'),
@@ -25,19 +19,6 @@ const ratelimit = process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN
           analytics: true,
       })
     : null;
-
-async function getAccessToken(): Promise<string> {
-    const res = await fetch(`${PAYPAL_BASE}/v1/oauth2/token`, {
-        method: 'POST',
-        headers: {
-            'Authorization': `Basic ${Buffer.from(`${CLIENT_ID}:${SECRET}`).toString('base64')}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: 'grant_type=client_credentials',
-    });
-    const data = await res.json();
-    return data.access_token;
-}
 
 // POST /api/paypal/capture-order
 // Body: { orderId, paymentId?, sectionId }
