@@ -305,3 +305,92 @@
         justify-content: flex-end;
     }
 }
+
+/* Notive card: its own row under Continue Learning and Last Exam */
+.dash-notive {
+    margin-bottom: var(--space-8);
+}
+
+.dash-notive-skeleton {
+    height: 96px;
+}
+
+.dash-notive-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-4);
+}
+
+.dash-notive-item {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-primary);
+    color: var(--text-primary);
+    text-decoration: none;
+    transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.dash-notive-item:hover {
+    border-color: var(--border-accent);
+    background: var(--bg-glass-hover);
+}
+
+.dash-notive-item > svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-accent);
+}
+
+.dash-notive-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.dash-notive-text strong {
+    font-size: var(--fs-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dash-notive-text span {
+    font-size: var(--fs-xs);
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dash-notive-when {
+    flex: none;
+    font-size: var(--fs-xs);
+    color: var(--text-tertiary);
+    white-space: nowrap;
+}
+
+.dash-notive-empty {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+}
+
+.dash-notive-empty p {
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+    max-width: 560px;
+    margin: 0;
+}
+
+@media (max-width: 768px) {
+    .dash-notive-list {
+        grid-template-columns: 1fr;
+    }
+}

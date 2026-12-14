@@ -23,6 +23,7 @@ import {
     Brain,
     CalendarRange,
     BookX,
+    NotebookPen,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
@@ -45,6 +46,7 @@ const baseNavItems = [
             { name: 'Schedule', href: '/schedule', icon: Calendar },
             { name: 'Study Planner', href: '/study-planner', icon: CalendarRange },
             { name: 'Memotive', href: '/memotive', icon: Brain },
+            { name: 'Notive', href: '/notive', icon: NotebookPen },
         ],
     },
     {

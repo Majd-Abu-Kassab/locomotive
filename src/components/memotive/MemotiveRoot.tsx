@@ -10,7 +10,7 @@ import './memotive.css';
 
 // No bubble on public pages or on Memotive's own pages. It does show during
 // tests and quizzes; the exam's question bar leaves room for it (test-sim.css).
-const HIDDEN = /^\/(login|register|forgot-password|reset-password|auth|memotive)(\/|$)/;
+const HIDDEN = /^\/(login|register|forgot-password|reset-password|auth|memotive|notive\/print)(\/|$)/;
 
 /**
  * The floating Memotive bubble and its half-page panel. Mounted once in the

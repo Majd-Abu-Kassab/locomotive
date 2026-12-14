@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, useRef, ReactNode } from 'react';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import type { User, AuthError } from '@supabase/supabase-js';
+import { clearAllDrafts } from '@/lib/notive/drafts';
 
 export interface Profile {
     id: string;
@@ -220,6 +221,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch {
             // best-effort — don't block sign-out on marker cleanup
         }
+        // Notive keeps unsaved text on the device; don't leave it for the next person.
+        if (typeof window !== 'undefined') clearAllDrafts();
         await supabase.auth.signOut();
         userIdRef.current = null;
         setUser(null);

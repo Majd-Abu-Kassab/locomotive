@@ -316,6 +316,9 @@ function UpgradeContent() {
                                                         {section.includes_memotive && (
                                                             <span className="badge badge-accent" style={{ marginLeft: 'var(--space-2)' }}>+ Unlimited Memotive flashcards</span>
                                                         )}
+                                                        {section.includes_notive && (
+                                                            <span className="badge badge-accent" style={{ marginLeft: 'var(--space-2)' }}>+ Unlimited Notive notes</span>
+                                                        )}
                                                     </div>
                                                 </div>
                                                 <div style={{

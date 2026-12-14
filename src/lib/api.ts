@@ -1207,6 +1207,7 @@ export interface CourseSection {
     currency: string;
     sort_order: number;
     includes_memotive?: boolean;
+    includes_notive?: boolean;
     // Joined
     unlocked?: boolean;
     moduleIds?: string[];
@@ -1292,6 +1293,7 @@ export async function getCourseSections(supabase: SupabaseClient, courseId: stri
         currency: s.currency,
         sort_order: s.sort_order,
         includes_memotive: !!s.includes_memotive,
+        includes_notive: !!s.includes_notive,
         unlocked: userId ? unlockedSectionIds.has(s.id) : false,
         moduleIds: (s.section_module_map || []).map((m: { module_id: string }) => m.module_id),
     }));
@@ -1306,6 +1308,7 @@ export async function adminSaveSection(supabase: SupabaseClient, section: {
     currency: string;
     sort_order: number;
     includes_memotive: boolean;
+    includes_notive: boolean;
 }): Promise<{ id: string | null; error: Error | null }> {
     const payload = section.id ? section : { ...section };
     if (!section.id) delete (payload as Partial<typeof section>).id;
@@ -1766,11 +1769,11 @@ export const ADMIN_ROLE_DESCRIPTIONS: Record<AdminRole, string> = {
 
 // Which admin tabs each role can see
 export const ROLE_PERMISSIONS: Record<AdminRole, string[]> = {
-    super_admin: ['courses', 'questions', 'sections', 'students', 'users', 'finance', 'analytics', 'team', 'notifications', 'support'],
+    super_admin: ['courses', 'questions', 'sections', 'students', 'users', 'finance', 'analytics', 'team', 'notifications', 'support', 'notive'],
     content_manager: ['courses', 'questions', 'sections'],
     finance_manager: ['finance', 'students'],
-    analyst: ['analytics'],
-    support: ['students', 'finance', 'support'],
+    analyst: ['analytics', 'notive'],
+    support: ['students', 'finance', 'support', 'notive'],
 };
 
 export interface TeamMember {

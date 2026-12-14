@@ -13,6 +13,7 @@ import { useSupabase } from '@/contexts/SupabaseContext';
 import { isAbortError } from '@/hooks/useAbortController';
 import { getCourses, getTestResults, getMistakesToReview, CourseWithModules, TestResultRow } from '@/lib/api';
 import { getStudyActivity, estimatedScore, studyStreak, studyHours, localDay, IMAT_MAX, StudyDay } from '@/lib/studyStats';
+import NotiveCard from '@/components/notive/NotiveCard';
 import './dashboard.css';
 
 export default function DashboardPage() {
@@ -231,6 +232,9 @@ export default function DashboardPage() {
                         </div>
                     </div>
                 </div>
+
+                {/* Notive: every student, with or without notes */}
+                <NotiveCard />
 
                 {/* Practice Modes */}
                 <div className="dash-section">

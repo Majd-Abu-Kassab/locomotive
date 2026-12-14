@@ -1,0 +1,187 @@
+/* Notive export: always light and paper-like, in both app themes. */
+.nv-print {
+    --text-primary: #111827;
+    --text-secondary: #4b5563;
+    --text-tertiary: #6b7280;
+    --text-accent: #4c3bcf;
+    --border-primary: #d9dce3;
+    --border-accent: #8f83ea;
+    --bg-glass: #f6f7f9;
+    --bg-glass-hover: #eef0f4;
+    --nv-text-red: #c81e1e;
+    --nv-text-orange: #b4440b;
+    --nv-text-green: #137333;
+    --nv-text-blue: #1d4ed8;
+    --nv-text-purple: #7e22ce;
+    --nv-text-gray: #5f6270;
+    --nv-hl-yellow: #fdf08a;
+    --nv-hl-green: #c6f6d5;
+    --nv-hl-blue: #c7ddff;
+    --nv-hl-pink: #fbd0e6;
+    --nv-hl-orange: #fed7aa;
+    --nv-hl-purple: #e6d6ff;
+    --nv-callout-info: #eef4ff;
+    --nv-callout-info-edge: #3b82f6;
+    --nv-callout-tip: #ecfbf1;
+    --nv-callout-tip-edge: #16a34a;
+    --nv-callout-warning: #fff8e6;
+    --nv-callout-warning-edge: #d97706;
+    --nv-callout-important: #fff0f0;
+    --nv-callout-important-edge: #dc2626;
+    min-height: 100vh;
+    background: #ffffff;
+    color: #111827;
+    color-scheme: light;
+}
+
+.nv-print-inner {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 32px;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.nv-print-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 8px;
+}
+
+.nv-print h1 {
+    font-size: 24px;
+    font-weight: 700;
+    margin: 0;
+}
+
+.nv-print-bar p,
+.nv-print-tip {
+    color: #6b7280;
+    margin: 4px 0 0;
+}
+
+.nv-print-tip {
+    margin-bottom: 24px;
+}
+
+.nv-print-page {
+    padding-top: 18px;
+    margin-top: 18px;
+    border-top: 1px solid #d9dce3;
+}
+
+.nv-print-page:first-of-type {
+    border-top: none;
+    margin-top: 0;
+}
+
+.nv-print-path {
+    font-size: 12px;
+    color: #6b7280;
+}
+
+.nv-print-title {
+    font-size: 22px;
+    font-weight: 700;
+    margin: 4px 0 12px;
+    line-height: 1.3;
+}
+
+.nv-print .nv-prose {
+    font-size: 14px;
+    min-height: 0;
+}
+
+/* Callouts print with their kind as a label. */
+.nv-print .nv-callout::before {
+    display: block;
+    font-size: 0.75em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #4b5563;
+    margin-bottom: 2px;
+}
+
+.nv-print .nv-callout[data-variant="info"]::before { content: 'ℹ Info'; }
+.nv-print .nv-callout[data-variant="tip"]::before { content: '💡 Tip'; }
+.nv-print .nv-callout[data-variant="warning"]::before { content: '⚠ Warning'; }
+.nv-print .nv-callout[data-variant="important"]::before { content: '❗ Important'; }
+
+.nv-print details {
+    border: 1px solid #d9dce3;
+    border-radius: 8px;
+    padding: 6px 10px;
+}
+
+.nv-print summary {
+    font-weight: 600;
+    list-style: none;
+}
+
+.nv-print summary::-webkit-details-marker {
+    display: none;
+}
+
+.nv-print [data-type="block-math"] {
+    display: block;
+    text-align: center;
+    margin: 0.4em 0;
+}
+
+.nv-print ul[data-type="taskList"] li > label input {
+    accent-color: #4c3bcf;
+}
+
+@media print {
+    html,
+    body {
+        background: #ffffff !important;
+    }
+
+    .nv-print-inner {
+        padding: 0;
+        max-width: none;
+    }
+
+    .nv-print-bar button,
+    .nv-print-tip {
+        display: none;
+    }
+
+    .nv-print-page {
+        break-before: page;
+        border-top: none;
+        margin-top: 0;
+        padding-top: 0;
+    }
+
+    .nv-print-page:first-of-type {
+        break-before: auto;
+    }
+
+    .nv-print-title {
+        break-after: avoid;
+    }
+
+    .nv-print table,
+    .nv-print tr,
+    .nv-print .nv-callout,
+    .nv-print [data-type="block-math"],
+    .nv-print .katex-display {
+        break-inside: avoid;
+    }
+
+    .nv-print .tableWrapper {
+        overflow: visible;
+    }
+
+    .nv-print mark,
+    .nv-print .nv-callout,
+    .nv-print th {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}

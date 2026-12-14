@@ -8,7 +8,7 @@ import {
     AlertTriangle, Layers, Users, CreditCard, Tag, CheckCircle, XCircle,
     Gift, BarChart2, TrendingUp, TrendingDown, Activity, Award,
     Upload, FileText, Image as ImageIcon, Shield, UserCog, Search, Crown, UsersRound,
-    ArrowLeft, FolderTree, Video, FileQuestion, Bell, Send, MessageSquare, Mail, Tags, Check, GripVertical, Brain
+    ArrowLeft, FolderTree, Video, FileQuestion, Bell, Send, MessageSquare, Mail, Tags, Check, GripVertical, Brain, NotebookPen
 } from 'lucide-react';
 import { RichTextToolbar, RichTextPreview } from '@/components/RichTextEditor';
 import { useAuth } from '@/contexts/AuthContext';
@@ -21,8 +21,10 @@ import { contentTypeFor, lessonFileMismatch } from '@/lib/courseContent';
 import FileLibrary, { type LibraryQuiz } from '@/components/admin/FileLibrary';
 import StudentCell from '@/components/admin/StudentCell';
 import UsersTab from '@/components/admin/UsersTab';
+import NotiveAdmin from '@/components/admin/NotiveAdmin';
 import QuestionCardFields, { type QuestionCardFieldsHandle } from '@/components/admin/QuestionCardFields';
 import PreparedCardsModal from '@/components/admin/PreparedCardsModal';
+import { adminImportQuestionCards, CARD_MAX } from '@/lib/preparedCards';
 import { useDragReorder, moveItem, type DropSpot } from '@/components/admin/useDragReorder';
 import {
     getCourses, getAllQuestions, groupLessonsBySubject, adminSaveOrder,
@@ -45,7 +47,7 @@ import {
     DIFFICULTY_LABELS, difficultyLabel
 } from '@/lib/api';
 
-type Tab = 'courses' | 'questions' | 'sections' | 'students' | 'users' | 'finance' | 'analytics' | 'team' | 'notifications' | 'support';
+type Tab = 'courses' | 'questions' | 'sections' | 'students' | 'users' | 'finance' | 'analytics' | 'team' | 'notifications' | 'support' | 'notive';
 
 // ── JSON question-import helpers ──
 interface ParsedItem {
@@ -56,6 +58,7 @@ interface ParsedItem {
     options: string[];
     correct: number;
     explanation: string;
+    card?: { front: string; back: string }; // its prepared flashcard, from flashcard_front and flashcard_back
 }
 
 
@@ -238,6 +241,21 @@ function readTag(from: unknown, where: string, errors: string[]): { subject: str
     return { subject, topic };
 }
 
+// Optional "flashcard_front" and "flashcard_back": the question's prepared
+// flashcard, with the Flashcards sheet's rules (both or neither, each up to
+// CARD_MAX characters). Returns undefined when neither is given.
+function readCard(from: unknown, where: string, errors: string[]): { front: string; back: string } | null | undefined {
+    const o = (from && typeof from === 'object' ? from : {}) as { flashcard_front?: unknown; flashcard_back?: unknown };
+    const text = (v: unknown) => (v === undefined || v === null ? '' : toRichText(String(v).trim()));
+    const front = text(o.flashcard_front), back = text(o.flashcard_back);
+    if (!front && !back) return undefined;
+    if (!front || !back) { errors.push(`${where}: give both "flashcard_front" and "flashcard_back", or neither`); return null; }
+    for (const [field, value] of [['flashcard_front', front], ['flashcard_back', back]]) {
+        if (value.length > CARD_MAX) { errors.push(`${where}: "${field}" is ${value.length} characters; the most is ${CARD_MAX}`); return null; }
+    }
+    return { front, back };
+}
+
 // Parse an uploaded JSON file into validated question items. Accepts an array
 // of quizzes ([{ quiz_title, subject?, topic?, questions: [...] }]) or a single
 // quiz object. A question's own subject + topic replace its quiz's.
@@ -278,9 +296,11 @@ function parseQuestionJson(text: string): { items: ParsedItem[]; errors: string[
             if (ownTag === null) return;
             const ownDifficulty = readDifficulty(q, label, errors);
             if (ownDifficulty === null) return;
+            const card = readCard(q, label, errors);
+            if (card === null) return;
             items.push({
                 topic, tag: ownTag ?? quizTag, difficulty: ownDifficulty ?? quizDifficulty,
-                stem, options, correct, explanation: toRichText(String(q?.explanation ?? '')),
+                stem, options, correct, explanation: toRichText(String(q?.explanation ?? '')), card,
             });
         });
     });
@@ -904,9 +924,30 @@ export default function AdminPage() {
             };
         });
         const { imported, error } = await adminBulkImportQuestions(supabase, rows);
+        if (error) { setImporting(false); addToast('Import failed: ' + error.message + added, 'error'); return; }
+
+        // Their flashcards, now that the questions (and their new ids) exist.
+        const cardRows = rows.flatMap((r, i) => {
+            const card = importItems[i].card;
+            return card ? [{ question_id: r.id, front: card.front, back: card.back }] : [];
+        });
+        let cardsNote = '';
+        let cardsError = '';
+        if (cardRows.length > 0) {
+            try {
+                const res = await adminImportQuestionCards(supabase, cardRows);
+                cardsNote = ` ${plural(res.cards)} got a flashcard.`;
+            } catch (err) {
+                cardsError = err instanceof Error ? err.message : 'unknown error';
+            }
+        }
         setImporting(false);
-        if (error) { addToast('Import failed: ' + error.message + added, 'error'); return; }
-        addToast(`Imported ${imported} question${imported !== 1 ? 's' : ''}.${added}`, 'success');
+        if (cardsError) {
+            addToast(`Imported ${plural(imported)}, but ${cardRows.length === 1 ? 'the flashcard wasn’t' : `the ${cardRows.length} flashcards weren’t`} saved (${cardsError}).`
+                + ' Add them in the Flashcards window or the question editor. Don’t import the file again: the questions would be added twice.' + added, 'error', 15000);
+        } else {
+            addToast(`Imported ${plural(imported)}.${cardsNote}${added}`, 'success');
+        }
         const all = await getAllQuestions(supabase);
         setQuestions(all);
         setImportOpen(false);
@@ -1184,6 +1225,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
             currency: editingSection.currency || 'EUR',
             sort_order: editingSection.sort_order || sections.length,
             includes_memotive: !!editingSection.includes_memotive,
+            includes_notive: !!editingSection.includes_notive,
         });
 
         if (error) { addToast(error.message, 'error'); }
@@ -1385,6 +1427,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                         { key: 'analytics', label: 'Analytics', icon: <BarChart2 size={14} /> },
                         { key: 'team', label: 'Team', icon: <UserCog size={14} /> },
                         { key: 'notifications', label: 'Notifications', icon: <Bell size={14} /> },
+                        { key: 'notive', label: 'Notes', icon: <NotebookPen size={14} /> },
                         { key: 'support', label: `Support${supportMessages.some(m => m.status === 'open') ? ` (${supportMessages.filter(m => m.status === 'open').length})` : ''}`, icon: <MessageSquare size={14} /> },
                     ] as { key: Tab; label: string; icon: React.ReactNode }[]).filter(t => canSeeTab(t.key)).map(t => (
                         <button key={t.key} className={`admin-tab ${tab === t.key ? 'active' : ''}`} onClick={() => setTab(t.key)}>
@@ -1912,7 +1955,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                 ) : (
                                     <div className="table-wrapper">
                                         <table>
-                                            <thead><tr><th>#</th><th>Section Name</th><th>Price</th><th>Currency</th><th>Modules</th><th>Memotive</th><th>Actions</th></tr></thead>
+                                            <thead><tr><th>#</th><th>Section Name</th><th>Price</th><th>Currency</th><th>Modules</th><th>Memotive</th><th>Notive</th><th>Actions</th></tr></thead>
                                             <tbody>
                                                 {sections.map(s => (
                                                     <tr key={s.id}>
@@ -1922,6 +1965,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                                         <td className="text-secondary text-xs">{s.currency}</td>
                                                         <td className="text-secondary text-xs">{(s.moduleIds || []).length} modules</td>
                                                         <td>{s.includes_memotive ? <span className="badge badge-success">Included</span> : <span className="text-secondary text-xs">—</span>}</td>
+                                                        <td>{s.includes_notive ? <span className="badge badge-success">Included</span> : <span className="text-secondary text-xs">—</span>}</td>
                                                         <td>
                                                             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                                                                 <button className="btn btn-ghost btn-sm" onClick={() => setEditingSection(s)}><Edit3 size={14} /></button>
@@ -2213,6 +2257,13 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                 <span>
                                     <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, display: 'block' }}>Includes Memotive</span>
                                     <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)' }}>Students who buy this section get unlimited flashcards.</span>
+                                </span>
+                            </label>
+                            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-2)', cursor: 'pointer', padding: 'var(--space-3)', border: '1px solid var(--border-primary)', borderRadius: 'var(--radius-md)', background: editingSection.includes_notive ? 'rgba(109, 92, 232,0.1)' : 'transparent' }}>
+                                <input type="checkbox" style={{ marginTop: 3 }} checked={!!editingSection.includes_notive} onChange={e => setEditingSection({ ...editingSection, includes_notive: e.target.checked })} />
+                                <span>
+                                    <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, display: 'block' }}>Includes Notive</span>
+                                    <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)' }}>Students who buy this section get unlimited notes. If their access ends, their notebook becomes read-only.</span>
                                 </span>
                             </label>
                             {/* Module assignment */}
@@ -2561,6 +2612,10 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                 </div>
             )}
             {/* ===== TEAM TAB ===== */}
+            {/* ===== NOTES TAB (Notive usage; counts only, never note text) ===== */}
+            {tab === 'notive' && canSeeTab('notive') && userRole && (
+                <NotiveAdmin role={userRole} toast={addToast} />
+            )}
             {/* ===== USERS TAB (super admins) ===== */}
             {tab === 'users' && canSeeTab('users') && user && (
                 <UsersTab
@@ -3141,6 +3196,10 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                             </ul>
                                             <p style={{ margin: 'var(--space-2) 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)' }}>
                                                 Difficulty: {levels.map(l => `${l.fromFile + l.fromForm} ${DIFFICULTY_LABELS[l.d]}${l.fromForm ? ` (${l.fromFile ? `${l.fromForm} ` : ''}chosen above)` : ''}`).join(' · ')}
+                                            </p>
+                                            <p style={{ margin: 'var(--space-2) 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)' }}>
+                                                Flashcards: {importItems.filter(it => it.card).length} of {plural(importItems.length)} {importItems.length === 1 ? 'has' : 'have'} one
+                                                (<code>flashcard_front</code> and <code>flashcard_back</code>).
                                             </p>
                                         </>
                                     );

@@ -16,7 +16,9 @@
           "$2.718281\\ldots$"
         ],
         "correct": 2,
-        "explanation": "The square root of a negative number is not real; it is imaginary.\n$\\sqrt{-9} = 3i$, so option C is not a real number.\nAll the other options are rational or irrational numbers, which are real."
+        "explanation": "The square root of a negative number is not real; it is imaginary.\n$\\sqrt{-9} = 3i$, so option C is not a real number.\nAll the other options are rational or irrational numbers, which are real.",
+        "flashcard_front": "Is the square root of a negative number a real number?",
+        "flashcard_back": "No, it is imaginary: $\\sqrt{-9} = 3i$. Every rational and irrational number is real."
       },
       {
         "title": "Rationalising the denominator",
@@ -29,7 +31,9 @@
           "$\\frac{5(2 - \\sqrt{3})}{2}$"
         ],
         "correct": 1,
-        "explanation": "Multiply the top and bottom by the conjugate $2 - \\sqrt{3}$:\n$$\\frac{5}{2 + \\sqrt{3}} \\times \\frac{2 - \\sqrt{3}}{2 - \\sqrt{3}} = \\frac{5(2 - \\sqrt{3})}{4 - 3} = 10 - 5\\sqrt{3}$$\n**Common mistake:** adding instead of subtracting in the denominator gives $4 + 3 = 7$."
+        "explanation": "Multiply the top and bottom by the conjugate $2 - \\sqrt{3}$:\n$$\\frac{5}{2 + \\sqrt{3}} \\times \\frac{2 - \\sqrt{3}}{2 - \\sqrt{3}} = \\frac{5(2 - \\sqrt{3})}{4 - 3} = 10 - 5\\sqrt{3}$$\n**Common mistake:** adding instead of subtracting in the denominator gives $4 + 3 = 7$.",
+        "flashcard_front": "How do you rationalise a denominator of the form $a + \\sqrt{b}$?",
+        "flashcard_back": "Multiply the top and bottom by the conjugate $a - \\sqrt{b}$. The denominator becomes $a^2 - b$."
       },
       {
         "title": "Moles of water",
