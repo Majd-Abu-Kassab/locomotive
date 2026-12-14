@@ -1092,7 +1092,8 @@ BEGIN
         WHERE ssa.status IN ('active', 'free_grant') AND cs.includes_notive
           AND ssa.user_id NOT IN (SELECT id FROM staff)
     ), page_counts AS (
-        SELECT user_id, count(*) AS n FROM public.notive_pages GROUP BY user_id
+        -- Live pages only, to match the "Pages (live)" tile.
+        SELECT user_id, count(*) AS n FROM public.notive_pages WHERE deleted_at IS NULL GROUP BY user_id
     ), first_hit AS (
         SELECT user_id, min(day) AS day FROM public.notive_events
         WHERE kind IN ('char_limit', 'page_limit') AND day >= current_date - 60
