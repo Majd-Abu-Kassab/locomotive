@@ -1,7 +1,19 @@
 /* Course quiz setup (QuizSetup.tsx): levels, how many questions, then Start. */
 .qs {
+    /* The layout follows the panel's own width, not the window's (the
+       sidebar can be open or closed): see the @container rules at the end. */
+    container-type: inline-size;
+}
+
+.qs-inner {
     text-align: center;
     padding: var(--space-8) var(--space-4);
+}
+
+.qs-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
 }
 
 .qs-icon {
@@ -12,7 +24,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    margin: 0 auto var(--space-4);
+    flex-shrink: 0;
+    margin-bottom: var(--space-4);
 }
 
 .qs-title {
@@ -21,11 +34,22 @@
     margin-bottom: var(--space-2);
 }
 
+.qs-sub {
+    max-width: 620px;
+    margin: 0 auto;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+/* Under the title when there's nothing to set up: Start, or loading. */
+.qs-solo {
+    margin-top: var(--space-6);
+}
+
 .qs-setup {
-    max-width: 720px;
-    margin: var(--space-6) auto 0;
+    margin-top: var(--space-6);
     text-align: left;
-    /* The level cards stack when the panel itself is narrow (see below). */
+    /* The level cards stack when the setup itself is narrow (see below). */
     container-type: inline-size;
 }
 
@@ -256,13 +280,31 @@
 .qs-dots i:nth-child(3) { opacity: 0.5; }
 .qs-dots i:nth-child(4) { opacity: 0.3; }
 
-/* What was chosen, above Start */
+/* What was chosen, and Start */
+.qs-footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-4);
+    border-top: 1px solid var(--border-primary);
+    padding-top: var(--space-5);
+}
+
 .qs-summary {
     display: flex;
     justify-content: center;
     gap: var(--space-2);
     flex-wrap: wrap;
-    margin: 0 0 var(--space-4);
+}
+
+.qs-start {
+    flex-shrink: 0;
+}
+
+.qs-error {
+    color: var(--color-danger);
+    font-size: var(--fs-sm);
+    margin-top: var(--space-3);
 }
 
 .qs-pill {
@@ -281,8 +323,7 @@
 
 /* The review list: used-up questions with their answers */
 .qs-review {
-    max-width: 720px;
-    margin: var(--space-6) auto 0;
+    margin: var(--space-6) 0 0;
     text-align: left;
     border-top: 1px solid var(--border-primary);
     padding-top: var(--space-4);
@@ -305,9 +346,13 @@
     font-weight: 600;
     cursor: pointer;
     text-align: left;
+    white-space: nowrap;
 }
 
 .qs-review-toggle span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-weight: 400;
     color: var(--text-secondary);
     font-size: var(--fs-sm);
@@ -451,9 +496,69 @@
     }
 }
 
+/* A wide panel: title on the left, how many questions and the uses rule
+   side by side, and the summary with Start along the bottom. */
+@container (min-width: 760px) {
+    .is-setup .qs-inner {
+        text-align: left;
+        padding: var(--space-8);
+    }
+
+    .is-setup .qs-head {
+        flex-direction: row;
+        align-items: center;
+        gap: var(--space-4);
+    }
+
+    .is-setup .qs-icon {
+        width: 56px;
+        height: 56px;
+        margin-bottom: 0;
+    }
+
+    .is-setup .qs-title {
+        margin-bottom: 4px;
+    }
+
+    .is-setup .qs-sub {
+        max-width: none;
+        margin: 0;
+    }
+
+    .qs-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: var(--space-6);
+        align-items: start;
+    }
+
+    .qs-footer {
+        flex-direction: row;
+        justify-content: space-between;
+    }
+
+    .qs-summary {
+        justify-content: flex-start;
+    }
+
+    .is-setup .qs-error {
+        text-align: right;
+    }
+}
+
 @media (max-width: 640px) {
-    .qs {
+    .qs-inner {
         padding: var(--space-6) var(--space-2);
+    }
+
+    /* The dots go above the rule, so its text keeps the full width. */
+    .qs-note {
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+
+    .qs-dots {
+        margin-top: 0;
     }
 
     .qs-levels {

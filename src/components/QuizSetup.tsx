@@ -117,47 +117,31 @@ export default function QuizSetup({ lessonId, quizName }: { lessonId: string; qu
     };
 
     const startButton = (
-        <>
-            <button className="btn btn-primary btn-lg" onClick={start} disabled={starting}>
-                {starting
-                    ? <><Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> Starting…</>
-                    : <>Start Quiz <ArrowRight size={18} /></>}
-            </button>
-            {error && (
-                <p role="alert" style={{ color: 'var(--color-danger)', fontSize: 'var(--fs-sm)', marginTop: 'var(--space-3)' }}>
-                    {error}
-                </p>
-            )}
-        </>
+        <button className="btn btn-primary btn-lg qs-start" onClick={start} disabled={starting}>
+            {starting
+                ? <><Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> Starting…</>
+                : <>Start Quiz <ArrowRight size={18} /></>}
+        </button>
     );
+    const errorLine = error && <p role="alert" className="qs-error">{error}</p>;
 
-    let body: React.ReactNode;
+    // The line under the title, and what goes below it.
+    let sub: React.ReactNode = null;
+    let body: React.ReactNode = null;
     if (loadFailed) {
-        body = (
-            <>
-                <p className="text-secondary" style={{ marginBottom: 'var(--space-6)' }}>
-                    Take this quiz in the full exam interface: timed, one question at a time, with a review at the end.
-                </p>
-                {startButton}
-            </>
-        );
+        sub = 'Take this quiz in the full exam interface: timed, one question at a time, with a review at the end.';
+        body = <div className="qs-solo">{startButton}{errorLine}</div>;
     } else if (!overview) {
-        body = <Loader2 size={24} style={{ animation: 'spin 1s linear infinite', color: 'var(--text-tertiary)' }} />;
+        body = <div className="qs-solo"><Loader2 size={24} style={{ animation: 'spin 1s linear infinite', color: 'var(--text-tertiary)' }} /></div>;
     } else if (overview.total === 0) {
-        body = <p className="text-secondary">This quiz doesn’t have any questions yet. Check back soon.</p>;
+        sub = 'This quiz doesn’t have any questions yet. Check back soon.';
     } else if (enabled.length === 0) {
-        body = (
-            <p className="text-secondary" style={{ maxWidth: 520, margin: '0 auto' }}>
-                You’ve used every question in this quiz {overview.useLimit} times. They’re all in your review list below, with their answers and explanations.
-            </p>
-        );
+        sub = `You’ve used every question in this quiz ${overview.useLimit} times. They’re all in your review list below, with their answers and explanations.`;
     } else {
+        const limit = overview.useLimit;
+        sub = 'Set up your quiz, then take it in the full exam interface, one question at a time, with a review at the end.';
         body = (
             <>
-                <p className="text-secondary">
-                    Set up your quiz, then take it in the full exam interface, one question at a time, with a review at the end.
-                </p>
-
                 <div className="qs-setup">
                     <div className="qs-block">
                         <div className="qs-label"><b>Difficulty level</b><span>Pick one or more, e.g. Easy + Difficult</span></div>
@@ -189,6 +173,7 @@ export default function QuizSetup({ lessonId, quizName }: { lessonId: string; qu
                         <div className="qs-hint" aria-live="polite">{hint}</div>
                     </div>
 
+                    <div className="qs-row">
                     <div className="qs-block">
                         <div className="qs-label"><b>Number of questions</b><span>Optional, all questions by default</span></div>
                         <div className="qs-count">
@@ -215,39 +200,60 @@ export default function QuizSetup({ lessonId, quizName }: { lessonId: string; qu
                         </div>
                     </div>
 
-                    {overview.limited && (
-                        <div className="qs-block">
-                            <div className="qs-note">
-                                <div className="qs-dots" aria-hidden="true"><i /><i /><i /><i /></div>
+                    <div className="qs-block">
+                        <div className="qs-label">
+                            <b>{limit} uses per question</b>
+                            {!overview.limited && <span>Admin accounts aren’t limited</span>}
+                        </div>
+                        <div className="qs-note">
+                            <div className="qs-dots" aria-hidden="true">{Array.from({ length: limit }, (_, i) => <i key={i} />)}</div>
+                            {overview.limited ? (
                                 <p>
-                                    <b>Each question can be used in {overview.useLimit} quizzes.</b> Every quiz you submit counts as one use of each question in it.
-                                    After its {overview.useLimit === 4 ? 'fourth' : `${overview.useLimit}th`} use, a question moves to your review list, with its answer and explanation.
+                                    <b>Each question can be used in {limit} quizzes.</b> Every quiz you submit counts as one use of each question in it, even the ones you skip.
+                                    After {limit} uses, a question leaves your quizzes and moves to your review list, with its answer and explanation.
                                     {overview.usedUp > 0 && <> {plural(overview.usedUp, 'question')} of this quiz {overview.usedUp === 1 ? 'is' : 'are'} already there.</>}
                                 </p>
-                            </div>
+                            ) : (
+                                <p>
+                                    <b>Students can use each question in {limit} quizzes.</b> Every quiz they submit counts as one use of each question in it, even the ones they skip.
+                                    After {limit} uses, a question leaves their quizzes and moves to their review list, with its answer and explanation. Your own quizzes don’t count.
+                                </p>
+                            )}
                         </div>
-                    )}
+                    </div>
+                    </div>
                 </div>
 
-                <div className="qs-summary">
-                    <span className="qs-pill"><b>{chosen.length === DIFFICULTIES.length ? 'All levels' : chosen.map(d => DIFFICULTY_LABELS[d]).join(' + ')}</b></span>
-                    <span className="qs-pill"><b>{n}</b> {n === 1 ? 'question' : 'questions'}</span>
-                    <span className="qs-pill">≈ <b>{Math.max(1, Math.round(n * SECONDS_PER_QUESTION / 60))}</b> min</span>
-                    {overview.limited && <span className="qs-pill">Each question: <b>{overview.useLimit}</b> uses</span>}
+                <div className="qs-footer">
+                    <div className="qs-summary">
+                        <span className="qs-pill"><b>{chosen.length === DIFFICULTIES.length ? 'All levels' : chosen.map(d => DIFFICULTY_LABELS[d]).join(' + ')}</b></span>
+                        <span className="qs-pill"><b>{n}</b> {n === 1 ? 'question' : 'questions'}</span>
+                        <span className="qs-pill">≈ <b>{Math.max(1, Math.round(n * SECONDS_PER_QUESTION / 60))}</b> min</span>
+                    </div>
+                    {startButton}
                 </div>
-                {startButton}
+                {errorLine}
             </>
         );
     }
 
+    // The setup lays out across the width on a wide panel (QuizSetup.css).
+    const setup = !!overview && !loadFailed && enabled.length > 0;
     return (
-        <div className="qs">
-            <div className="qs-icon"><HelpCircle size={28} style={{ color: 'var(--color-success)' }} /></div>
-            <h3 className="qs-title">Practice Quiz — {quizName}</h3>
-            {body}
-            {overview?.limited && overview.usedUp > 0 && (
-                <ReviewList lessonId={lessonId} count={overview.usedUp} startOpen={enabled.length === 0} />
-            )}
+        <div className={`qs ${setup ? 'is-setup' : ''}`}>
+            <div className="qs-inner">
+                <div className="qs-head">
+                    <div className="qs-icon"><HelpCircle size={28} style={{ color: 'var(--color-success)' }} /></div>
+                    <div>
+                        <h3 className="qs-title">Practice Quiz — {quizName}</h3>
+                        {sub && <p className="qs-sub">{sub}</p>}
+                    </div>
+                </div>
+                {body}
+                {overview?.limited && overview.usedUp > 0 && (
+                    <ReviewList lessonId={lessonId} count={overview.usedUp} startOpen={enabled.length === 0} />
+                )}
+            </div>
         </div>
     );
 }
