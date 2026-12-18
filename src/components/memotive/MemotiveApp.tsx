@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import Link from 'next/link';
 import {
     Brain, Plus, List, Settings, FileDown, Maximize2, X, Pencil, Trash2, Crown, CheckCircle2, Loader2, ArrowLeft, Info,
@@ -8,19 +8,25 @@ import {
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { useMemotive, DueCounts } from '@/contexts/MemotiveContext';
 import { useToast } from '@/components/Toast';
-import { renameDeck, deleteDeck, saveSettings, NoteRow, MemotiveSettings } from '@/lib/memotive/api';
+import { renameDeck, deleteDeck, renameTopic, deleteTopic, saveSettings, NoteRow, MemotiveSettings } from '@/lib/memotive/api';
 import { INACTIVE_DELETE_MONTHS } from '@/lib/memotive/content';
 import StudySession from './StudySession';
 import NoteEditor from './NoteEditor';
 import NoteBrowser from './NoteBrowser';
 import './memotive.css';
 
+/** A subject, or one topic of it. Neither: all cards. */
+interface Scope {
+    deckId?: string;
+    topicId?: string;
+}
+
 type View =
     | { name: 'home' }
-    | { name: 'study'; deckId?: string }
-    | { name: 'add'; deckId?: string }
+    | ({ name: 'study' } & Scope)
+    | ({ name: 'add' } & Scope)
     | { name: 'edit'; note: NoteRow; returnTo: View }
-    | { name: 'browse'; deckId?: string }
+    | ({ name: 'browse' } & Scope)
     | { name: 'settings' };
 
 interface MemotiveAppProps {
@@ -29,27 +35,33 @@ interface MemotiveAppProps {
 }
 
 export default function MemotiveApp({ mode, onClose }: MemotiveAppProps) {
-    const { decks } = useMemotive();
+    const { decks, topics } = useMemotive();
     const [view, setView] = useState<View>({ name: 'home' });
     const home = () => setView({ name: 'home' });
 
-    const deckName = (id?: string) => id ? decks.find(d => d.id === id)?.name ?? 'Subject' : 'All subjects';
+    const scopeName = ({ deckId, topicId }: Scope) => {
+        if (!deckId) return 'All subjects';
+        const deck = decks.find(d => d.id === deckId)?.name ?? 'Subject';
+        const topic = topicId && topics.find(t => t.id === topicId)?.name;
+        return topic ? `${deck} › ${topic}` : deck;
+    };
 
     let body: React.ReactNode;
     switch (view.name) {
         case 'study':
             body = (
                 <StudySession
-                    key={view.deckId ?? 'all'}
+                    key={`${view.deckId ?? 'all'}:${view.topicId ?? ''}`}
                     deckId={view.deckId}
-                    deckName={deckName(view.deckId)}
+                    topicId={view.topicId}
+                    deckName={scopeName(view)}
                     onExit={home}
                     onEditNote={note => setView({ name: 'edit', note, returnTo: view })}
                 />
             );
             break;
         case 'add':
-            body = <NoteEditor defaultDeckId={view.deckId} onDone={home} />;
+            body = <NoteEditor defaultDeckId={view.deckId} defaultTopicId={view.topicId} onDone={home} />;
             break;
         case 'edit':
             body = <NoteEditor key={view.note.id} note={view.note} onDone={() => setView(view.returnTo)} />;
@@ -58,8 +70,9 @@ export default function MemotiveApp({ mode, onClose }: MemotiveAppProps) {
             body = (
                 <NoteBrowser
                     initialDeckId={view.deckId}
+                    initialTopicId={view.topicId}
                     onBack={home}
-                    onEdit={note => setView({ name: 'edit', note, returnTo: { name: 'browse', deckId: view.deckId } })}
+                    onEdit={note => setView({ name: 'edit', note, returnTo: { name: 'browse', deckId: view.deckId, topicId: view.topicId } })}
                 />
             );
             break;
@@ -67,7 +80,7 @@ export default function MemotiveApp({ mode, onClose }: MemotiveAppProps) {
             body = <SettingsView onBack={home} />;
             break;
         default:
-            body = <Home onStudy={deckId => setView({ name: 'study', deckId })} onAdd={deckId => setView({ name: 'add', deckId })} onBrowse={deckId => setView({ name: 'browse', deckId })} />;
+            body = <Home onStudy={s => setView({ name: 'study', ...s })} onAdd={s => setView({ name: 'add', ...s })} onBrowse={s => setView({ name: 'browse', ...s })} />;
     }
 
     return (
@@ -119,12 +132,12 @@ function RetentionNotice() {
 }
 
 function Home({ onStudy, onAdd, onBrowse }: {
-    onStudy: (deckId?: string) => void;
-    onAdd: (deckId?: string) => void;
-    onBrowse: (deckId?: string) => void;
+    onStudy: (scope?: Scope) => void;
+    onAdd: (scope?: Scope) => void;
+    onBrowse: (scope?: Scope) => void;
 }) {
     const supabase = useSupabase();
-    const { decks, status, totalDue, dueForDeck, canStudy, refresh, setPanelOpen } = useMemotive();
+    const { decks, topics, status, totalDue, dueForDeck, dueForTopic, canStudy, refresh, setPanelOpen } = useMemotive();
     const { addToast } = useToast();
 
     const unlimited = !!status?.unlimited;
@@ -151,6 +164,28 @@ function Home({ onStudy, onAdd, onBrowse }: {
             addToast('Subject deleted', 'success');
         } catch {
             addToast('Couldn’t delete the subject.', 'error');
+        }
+    };
+
+    const renameT = async (id: string, current: string) => {
+        const name = prompt('Rename topic', current)?.trim();
+        if (!name || name === current) return;
+        try {
+            await renameTopic(supabase, id, name);
+            await refresh();
+        } catch (err) {
+            addToast(err instanceof Error ? err.message : 'Couldn’t rename.', 'error');
+        }
+    };
+
+    const removeT = async (id: string, name: string, deck: string) => {
+        if (!confirm(`Delete the topic “${name}”? Its cards stay in ${deck}, with no topic.`)) return;
+        try {
+            await deleteTopic(supabase, id);
+            await refresh();
+            addToast('Topic deleted', 'success');
+        } catch {
+            addToast('Couldn’t delete the topic.', 'error');
         }
     };
 
@@ -206,16 +241,34 @@ function Home({ onStudy, onAdd, onBrowse }: {
                     <span style={{ width: 64 }} />
                 </div>
                 {decks.map(d => (
-                    <div key={d.id} className="mm-deck-row">
-                        <button className="mm-deck-name" onClick={() => canStudy ? onStudy(d.id) : onBrowse(d.id)} title={`${canStudy ? 'Study' : 'Browse'} ${d.name}`}>
-                            {d.name}
-                        </button>
-                        <Counts c={dueForDeck(d.id)} />
-                        <div style={{ display: 'flex', width: 64, justifyContent: 'flex-end' }}>
-                            <button className="mm-icon-btn" onClick={() => rename(d.id, d.name)} title="Rename" aria-label={`Rename ${d.name}`}><Pencil size={13} /></button>
-                            <button className="mm-icon-btn" onClick={() => remove(d.id, d.name)} title="Delete" aria-label={`Delete ${d.name}`}><Trash2 size={13} /></button>
+                    <Fragment key={d.id}>
+                        <div className="mm-deck-row">
+                            <button className="mm-deck-name" onClick={() => canStudy ? onStudy({ deckId: d.id }) : onBrowse({ deckId: d.id })} title={`${canStudy ? 'Study' : 'Browse'} ${d.name}`}>
+                                {d.name}
+                            </button>
+                            <Counts c={dueForDeck(d.id)} />
+                            <div style={{ display: 'flex', width: 64, justifyContent: 'flex-end' }}>
+                                <button className="mm-icon-btn" onClick={() => rename(d.id, d.name)} title="Rename" aria-label={`Rename ${d.name}`}><Pencil size={13} /></button>
+                                <button className="mm-icon-btn" onClick={() => remove(d.id, d.name)} title="Delete" aria-label={`Delete ${d.name}`}><Trash2 size={13} /></button>
+                            </div>
                         </div>
-                    </div>
+                        {topics.filter(t => t.deck_id === d.id).map(t => (
+                            <div key={t.id} className="mm-deck-row topic">
+                                <button
+                                    className="mm-deck-name"
+                                    onClick={() => canStudy ? onStudy({ deckId: d.id, topicId: t.id }) : onBrowse({ deckId: d.id, topicId: t.id })}
+                                    title={`${canStudy ? 'Study' : 'Browse'} ${d.name} › ${t.name}`}
+                                >
+                                    {t.name}
+                                </button>
+                                <Counts c={dueForTopic(t.id)} />
+                                <div style={{ display: 'flex', width: 64, justifyContent: 'flex-end' }}>
+                                    <button className="mm-icon-btn" onClick={() => renameT(t.id, t.name)} title="Rename topic" aria-label={`Rename topic ${t.name}`}><Pencil size={13} /></button>
+                                    <button className="mm-icon-btn" onClick={() => removeT(t.id, t.name, d.name)} title="Delete topic" aria-label={`Delete topic ${t.name}`}><Trash2 size={13} /></button>
+                                </div>
+                            </div>
+                        ))}
+                    </Fragment>
                 ))}
             </div>
 

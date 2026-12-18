@@ -312,6 +312,49 @@
     border-bottom: none;
 }
 
+/* A topic, under its subject. */
+.mm-deck-row.topic {
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+    padding-left: calc(var(--space-4) + var(--space-5));
+    position: relative;
+}
+
+.mm-deck-row.topic::before {
+    content: '';
+    position: absolute;
+    left: calc(var(--space-4) + var(--space-2));
+    top: 0;
+    bottom: 50%;
+    width: var(--space-2);
+    border-left: 1px solid var(--border-primary);
+    border-bottom: 1px solid var(--border-primary);
+}
+
+/* Course topic names are long: wrap rather than cut them off. */
+.mm-deck-row.topic .mm-deck-name {
+    font-weight: 500;
+    font-size: var(--fs-sm);
+    line-height: 1.35;
+    color: var(--text-secondary);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+    .mm-deck-row.topic {
+        padding-left: calc(var(--space-4) + var(--space-3));
+    }
+
+    .mm-deck-row.topic::before {
+        left: var(--space-4);
+    }
+}
+
+.mm-deck-row.topic .mm-deck-name:hover {
+    color: var(--text-accent);
+}
+
 .mm-deck-row.head {
     font-size: var(--fs-xs);
     color: var(--text-tertiary);

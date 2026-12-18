@@ -4,8 +4,8 @@ import { createContext, useContext, useEffect, useState, useCallback, useMemo, u
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import {
-    getMemotiveStatus, getDecks, getDueCards, getNewStudiedToday, getSettings, sendReminderIfDue, localDate,
-    MemotiveStatus, DeckRow, DueCardRow, MemotiveSettings,
+    getMemotiveStatus, getDecks, getTopics, getDueCards, getNewStudiedToday, getSettings, sendReminderIfDue, localDate,
+    MemotiveStatus, DeckRow, TopicRow, DueCardRow, MemotiveSettings,
 } from '@/lib/memotive/api';
 import { endOfToday, startOfToday } from '@/lib/memotive/scheduler';
 
@@ -23,9 +23,12 @@ interface MemotiveContextType {
     loaded: boolean;
     status: MemotiveStatus | null;
     decks: DeckRow[];
+    /** Every topic of every subject, by name. */
+    topics: TopicRow[];
     settings: MemotiveSettings | null;
     totalDue: DueCounts;
     dueForDeck: (deckId: string) => DueCounts;
+    dueForTopic: (topicId: string) => DueCounts;
     /** Can add another note (unlimited, or under the free limit). */
     canAdd: boolean;
     /** Can study (unlimited, or at/under the free limit — lapsed students over it can't). */
@@ -61,6 +64,7 @@ export function MemotiveProvider({ children }: { children: ReactNode }) {
     const [loaded, setLoaded] = useState(false);
     const [status, setStatus] = useState<MemotiveStatus | null>(null);
     const [decks, setDecks] = useState<DeckRow[]>([]);
+    const [topics, setTopics] = useState<TopicRow[]>([]);
     const [dueCards, setDueCards] = useState<DueCardRow[]>([]);
     const [newToday, setNewToday] = useState(0);
     const [settings, setSettings] = useState<MemotiveSettings | null>(null);
@@ -73,15 +77,17 @@ export function MemotiveProvider({ children }: { children: ReactNode }) {
         lastRefresh.current = Date.now();
         const now = new Date();
         try {
-            const [st, dk, due, nt, se] = await Promise.all([
+            const [st, dk, tp, due, nt, se] = await Promise.all([
                 getMemotiveStatus(supabase),
                 getDecks(supabase, userId),
+                getTopics(supabase, userId),
                 getDueCards(supabase, userId, endOfToday(now)),
                 getNewStudiedToday(supabase, userId, startOfToday(now)),
                 getSettings(supabase, userId),
             ]);
             setStatus(st);
             setDecks(dk);
+            setTopics(tp);
             setDueCards(due);
             setNewToday(nt);
             setSettings(se);
@@ -108,6 +114,7 @@ export function MemotiveProvider({ children }: { children: ReactNode }) {
             setLoaded(false);
             setStatus(null);
             setDecks([]);
+            setTopics([]);
             setDueCards([]);
             setSettings(null);
             setPanelOpen(false);
@@ -132,10 +139,14 @@ export function MemotiveProvider({ children }: { children: ReactNode }) {
         const allowance = Math.max(0, (settings?.new_per_day ?? 20) - newToday);
         const totalDue = countDue(dueCards, allowance, endOfDay);
         const byDeck = new Map<string, DueCardRow[]>();
+        const byTopic = new Map<string, DueCardRow[]>();
+        const push = (map: Map<string, DueCardRow[]>, key: string, c: DueCardRow) => {
+            const list = map.get(key);
+            if (list) list.push(c); else map.set(key, [c]);
+        };
         for (const c of dueCards) {
-            const list = byDeck.get(c.note.deck_id) ?? [];
-            list.push(c);
-            byDeck.set(c.note.deck_id, list);
+            push(byDeck, c.note.deck_id, c);
+            if (c.note.topic_id) push(byTopic, c.note.topic_id, c);
         }
         const unlimited = !!status?.unlimited;
         const noteCount = status?.noteCount ?? 0;
@@ -145,10 +156,15 @@ export function MemotiveProvider({ children }: { children: ReactNode }) {
             loaded,
             status,
             decks,
+            topics,
             settings,
             totalDue,
             dueForDeck: (deckId: string) => {
                 const list = byDeck.get(deckId);
+                return list ? countDue(list, allowance, endOfDay) : EMPTY;
+            },
+            dueForTopic: (topicId: string) => {
+                const list = byTopic.get(topicId);
                 return list ? countDue(list, allowance, endOfDay) : EMPTY;
             },
             canAdd: unlimited || noteCount < limit,
@@ -157,7 +173,7 @@ export function MemotiveProvider({ children }: { children: ReactNode }) {
             panelOpen,
             setPanelOpen,
         };
-    }, [available, loaded, status, decks, settings, dueCards, newToday, refresh, panelOpen]);
+    }, [available, loaded, status, decks, topics, settings, dueCards, newToday, refresh, panelOpen]);
 
     return <MemotiveContext.Provider value={value}>{children}</MemotiveContext.Provider>;
 }

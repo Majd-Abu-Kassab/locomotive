@@ -94,10 +94,11 @@ export default function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarPr
 
     // The courses get their own section, between CORE and STUDY (hidden
     // until they've loaded, so there's never an empty heading).
+    // Line icons like the rest of the menu; the course's emoji is used on its own pages.
     const courseItems = courses.map(course => ({
         name: course.name,
         href: `/courses/${course.id}`,
-        emoji: course.icon || '📚',
+        icon: BookOpen,
     }));
     const navItems = baseNavItems.flatMap(section =>
         section.category === 'STUDY' && courseItems.length > 0
@@ -137,7 +138,7 @@ export default function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarPr
                     <div key={section.category} className="nav-section">
                         {!collapsed && <span className="nav-category">{section.category}</span>}
                         <ul className="nav-list">
-                            {section.items.map((item: any) => {
+                            {section.items.map((item) => {
                                 const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
                                 const Icon = item.icon;
                                 return (
@@ -148,7 +149,7 @@ export default function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarPr
                                             title={collapsed ? item.name : undefined}
                                             onClick={() => setMobileMenuOpen && setMobileMenuOpen(false)}
                                         >
-                                            {Icon ? <Icon size={18} /> : <span style={{ fontSize: '18px', width: '18px', display: 'inline-block', textAlign: 'center' }}>{item.emoji}</span>}
+                                            <Icon size={18} />
                                             {!collapsed && <span>{item.name}</span>}
                                             {item.href === '/memotive' && memotiveDue > 0 && (
                                                 <span className="nav-badge" aria-label={`${memotiveDue} cards due`}>

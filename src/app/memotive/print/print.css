@@ -49,6 +49,12 @@
     margin-bottom: 8px;
 }
 
+.mm-print-deck h3 {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 14px 0 6px;
+}
+
 .mm-print table {
     width: 100%;
     border-collapse: collapse;
@@ -104,7 +110,8 @@
         break-inside: avoid;
     }
 
-    .mm-print-deck h2 {
+    .mm-print-deck h2,
+    .mm-print-deck h3 {
         break-after: avoid;
     }
 }

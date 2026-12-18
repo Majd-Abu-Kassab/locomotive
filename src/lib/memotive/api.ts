@@ -16,10 +16,21 @@ export interface DeckRow {
     created_at: string;
 }
 
+/** A topic inside one of the student's subjects. */
+export interface TopicRow {
+    id: string;
+    user_id: string;
+    deck_id: string;
+    name: string;
+    created_at: string;
+}
+
 export interface NoteRow {
     id: string;
     user_id: string;
     deck_id: string;
+    /** Its topic inside the subject; null when it has none. */
+    topic_id: string | null;
     note_type: NoteType;
     front: string;
     back: string;
@@ -48,7 +59,7 @@ export interface DueCardRow {
     id: string;
     state: CardState;
     due: string;
-    note: { deck_id: string };
+    note: { deck_id: string; topic_id: string | null };
 }
 
 export interface MemotiveSettings {
@@ -167,6 +178,63 @@ export async function deleteDeck(supabase: SupabaseClient, deckId: string): Prom
     if (error) throw toError(error);
 }
 
+// ===== TOPICS =====
+export async function getTopics(supabase: SupabaseClient, userId: string): Promise<TopicRow[]> {
+    const { data, error } = await supabase
+        .from('memotive_topics')
+        .select('*')
+        .eq('user_id', userId)
+        .order('name');
+    if (error) throw toError(error);
+    return data || [];
+}
+
+export async function createTopic(supabase: SupabaseClient, userId: string, deckId: string, name: string): Promise<TopicRow> {
+    const { data, error } = await supabase
+        .from('memotive_topics')
+        .insert({ user_id: userId, deck_id: deckId, name: name.trim() })
+        .select('*')
+        .single();
+    if (error) {
+        if (error.code === '23505') throw new Error('This subject already has a topic with that name.');
+        throw toError(error);
+    }
+    return data;
+}
+
+/** Find a topic in a subject by name (case-insensitive) or create it. */
+export async function getOrCreateTopic(supabase: SupabaseClient, userId: string, deckId: string, name: string): Promise<TopicRow> {
+    const { data } = await supabase
+        .from('memotive_topics')
+        .select('*')
+        .eq('deck_id', deckId)
+        .ilike('name', name.trim().replace(/[%_\\]/g, '\\$&'))
+        .maybeSingle();
+    return data ?? createTopic(supabase, userId, deckId, name);
+}
+
+export async function renameTopic(supabase: SupabaseClient, topicId: string, name: string): Promise<void> {
+    const { error } = await supabase.from('memotive_topics').update({ name: name.trim() }).eq('id', topicId);
+    if (error) {
+        if (error.code === '23505') throw new Error('This subject already has a topic with that name.');
+        throw toError(error);
+    }
+}
+
+/** Its cards stay in the subject, with no topic. */
+export async function deleteTopic(supabase: SupabaseClient, topicId: string): Promise<void> {
+    const { error } = await supabase.from('memotive_topics').delete().eq('id', topicId);
+    if (error) throw toError(error);
+}
+
+/** Deletes a topic if it has no cards (Undo of the card that made it). */
+export async function deleteTopicIfEmpty(supabase: SupabaseClient, topicId: string): Promise<void> {
+    const { count, error } = await supabase
+        .from('memotive_notes').select('id', { count: 'exact', head: true }).eq('topic_id', topicId);
+    if (error) throw toError(error);
+    if (count === 0) await deleteTopic(supabase, topicId);
+}
+
 // ===== NOTES =====
 export async function getNotes(supabase: SupabaseClient, userId: string, deckId?: string): Promise<NoteRow[]> {
     return fetchAll<NoteRow>((from, to) => {
@@ -184,6 +252,8 @@ export async function getNotes(supabase: SupabaseClient, userId: string, deckId?
 export async function saveNote(supabase: SupabaseClient, userId: string, note: {
     id?: string;
     deck_id: string;
+    /** Must be a topic of deck_id, or null for none. */
+    topic_id: string | null;
     note_type: NoteType;
     front: string;
     back: string;
@@ -191,6 +261,7 @@ export async function saveNote(supabase: SupabaseClient, userId: string, note: {
 }): Promise<NoteRow> {
     const fields = {
         deck_id: note.deck_id,
+        topic_id: note.topic_id,
         note_type: note.note_type,
         front: note.front,
         back: note.back,
@@ -244,15 +315,17 @@ function dueFilter(endOfDay: Date): string {
 export async function getDueCards(supabase: SupabaseClient, userId: string, endOfDay: Date): Promise<DueCardRow[]> {
     return fetchAll<DueCardRow>((from, to) => supabase
         .from('memotive_cards')
-        .select('id, state, due, note:memotive_notes!inner(deck_id)', { count: from === 0 ? 'exact' : undefined })
+        .select('id, state, due, note:memotive_notes!inner(deck_id, topic_id)', { count: from === 0 ? 'exact' : undefined })
         .eq('user_id', userId)
         .or(dueFilter(endOfDay))
         .order('id')
         .range(from, to));
 }
 
-/** Same set as getDueCards, with full note content, for a study session. */
-export async function getStudyCards(supabase: SupabaseClient, userId: string, endOfDay: Date, deckId?: string): Promise<StudyCard[]> {
+/** Same set as getDueCards, with full note content, for a study session (all, one subject, or one topic). */
+export async function getStudyCards(
+    supabase: SupabaseClient, userId: string, endOfDay: Date, deckId?: string, topicId?: string,
+): Promise<StudyCard[]> {
     return fetchAll<StudyCard>((from, to) => {
         let q = supabase
             .from('memotive_cards')
@@ -260,6 +333,7 @@ export async function getStudyCards(supabase: SupabaseClient, userId: string, en
             .eq('user_id', userId)
             .or(dueFilter(endOfDay));
         if (deckId) q = q.eq('note.deck_id', deckId);
+        if (topicId) q = q.eq('note.topic_id', topicId);
         return q.order('created_at').order('ord').order('id').range(from, to);
     });
 }
@@ -358,8 +432,10 @@ export interface QuestionFlashcardStatus {
     question_id: string;
     /** A prepared card exists for this question. */
     prepared: boolean;
-    /** The Memotive subject the card goes into (Biology, Chemistry…). */
+    /** The question's subject (Biology, Chemistry…): the suggested Memotive subject. */
     subject: string;
+    /** The question's topic: the suggested Memotive topic. Null when it has none. */
+    topic: string | null;
     /** The student's card for it, if they have one. */
     note_id: string | null;
     /** The question that card was added from (another one when they share a card). */
@@ -371,6 +447,8 @@ export interface AddedFlashcard {
     note_question_id: string | null;
     deck_id: string;
     deck: string;
+    topic_id: string | null;
+    topic: string | null;
     note_type: NoteType;
     front: string;
     back: string;
@@ -378,6 +456,8 @@ export interface AddedFlashcard {
     added: boolean;
     /** The subject was made for this card (Undo removes it again if empty). */
     deck_created: boolean;
+    /** The topic was made for this card (Undo removes it again if empty). */
+    topic_created: boolean;
 }
 
 /** Refusals from addQuestionFlashcard, other than Memotive's free limit. */
@@ -392,14 +472,27 @@ export class FlashcardError extends Error {
 }
 
 export async function getQuestionFlashcard(supabase: SupabaseClient, questionId: string): Promise<QuestionFlashcardStatus | null> {
-    const { data, error } = await supabase.rpc('question_flashcards', { p_question_ids: [questionId] });
-    if (error) throw toError(error);
-    return ((data || []) as QuestionFlashcardStatus[])[0] ?? null;
+    const [cards, topics] = await Promise.all([
+        supabase.rpc('question_flashcards', { p_question_ids: [questionId] }),
+        supabase.rpc('question_card_topics', { p_question_ids: [questionId] }),
+    ]);
+    if (cards.error) throw toError(cards.error);
+    if (topics.error) throw toError(topics.error);
+    const row = ((cards.data || []) as Omit<QuestionFlashcardStatus, 'topic'>[])[0];
+    if (!row) return null;
+    const place = ((topics.data || []) as { subject: string; topic: string | null }[])[0];
+    return { ...row, topic: place?.topic ?? null };
 }
 
-export async function addQuestionFlashcard(supabase: SupabaseClient, questionId: string): Promise<AddedFlashcard> {
-    const { data, error } = await supabase.rpc('add_question_flashcard', { p_question_id: questionId });
+/** Adds the team's card into the subject and topic named (made if the student doesn't have them; topic '' = none). */
+export async function addQuestionFlashcard(
+    supabase: SupabaseClient, questionId: string, subject: string, topic: string,
+): Promise<AddedFlashcard> {
+    const { data, error } = await supabase.rpc('add_question_flashcard_to', {
+        p_question_id: questionId, p_subject: subject, p_topic: topic,
+    });
     if (error) {
+        if (error.message.includes('FLASHCARD_NAME_TOO_LONG')) throw new Error('Subject and topic names can be up to 80 characters.');
         if (error.message.includes('FLASHCARD_RATE_LIMIT')) throw new FlashcardError('rate');
         if (error.message.includes('FLASHCARD_NONE')) throw new FlashcardError('none');
         if (error.message.includes('FLASHCARD_NOT_ALLOWED')) throw new FlashcardError('not_allowed');

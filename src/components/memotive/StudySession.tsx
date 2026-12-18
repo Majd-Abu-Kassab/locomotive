@@ -15,6 +15,8 @@ import CardFace from './CardFace';
 
 interface StudySessionProps {
     deckId?: string;
+    /** Only this topic of the subject. */
+    topicId?: string;
     deckName: string;
     onExit: () => void;
     onEditNote: (note: NoteRow) => void;
@@ -58,7 +60,7 @@ function pickNext(cards: StudyCard[], now: number, endOfDay: number, newLeft: nu
     return { kind: 'done' };
 }
 
-export default function StudySession({ deckId, deckName, onExit, onEditNote }: StudySessionProps) {
+export default function StudySession({ deckId, topicId, deckName, onExit, onEditNote }: StudySessionProps) {
     // Key on the id: Supabase re-emits the user object whenever the tab
     // regains focus, which would otherwise reload the session mid-study.
     const userId = useAuth().user?.id;
@@ -82,7 +84,7 @@ export default function StudySession({ deckId, deckName, onExit, onEditNote }: S
         let cancelled = false;
         const today = new Date();
         Promise.all([
-            getStudyCards(supabase, userId, endOfToday(today), deckId),
+            getStudyCards(supabase, userId, endOfToday(today), deckId, topicId),
             getNewStudiedToday(supabase, userId, startOfToday(today)),
         ]).then(([c, n]) => {
             if (cancelled) return;
@@ -95,7 +97,7 @@ export default function StudySession({ deckId, deckName, onExit, onEditNote }: S
         return () => { cancelled = true; };
         // Load once per session; settings changes mid-session don't reshuffle it.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [supabase, userId, deckId]);
+    }, [supabase, userId, deckId, topicId]);
 
     // Refresh the badge/deck counts when the session ends.
     useEffect(() => () => { refresh(); }, [refresh]);

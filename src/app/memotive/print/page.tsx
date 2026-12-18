@@ -6,12 +6,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSupabase } from '@/contexts/SupabaseContext';
 import { RichTextPreview } from '@/components/RichTextEditor';
 import { ClozeText } from '@/components/memotive/CardFace';
-import { getDecks, getNotes, getFlashcardSources, DeckRow, NoteRow } from '@/lib/memotive/api';
+import { getDecks, getTopics, getNotes, getFlashcardSources, DeckRow, NoteRow, TopicRow } from '@/lib/memotive/api';
 import '@/components/memotive/memotive.css';
 import './print.css';
 
 /**
- * Every card on one printable page, grouped by subject — the student's
+ * Every card on one printable page, grouped by subject and topic — the student's
  * backup. "Save as PDF" in the browser's print dialog makes the file, so
  * formulas and images come out exactly as on screen.
  */
@@ -21,18 +21,19 @@ export default function MemotivePrintPage() {
     const { user, loading: authLoading } = useAuth();
     const userId = user?.id;
     const supabase = useSupabase();
-    const [data, setData] = useState<{ decks: DeckRow[]; notes: NoteRow[]; sources: Sources } | 'error' | null>(null);
+    const [data, setData] = useState<{ decks: DeckRow[]; topics: TopicRow[]; notes: NoteRow[]; sources: Sources } | 'error' | null>(null);
 
     useEffect(() => {
         if (!userId) return;
         Promise.all([
             getDecks(supabase, userId),
+            getTopics(supabase, userId),
             getNotes(supabase, userId),
             // Where cards added from a question came from. Not essential: the
             // backup still prints without it.
             getFlashcardSources(supabase).catch((): Sources => new Map()),
         ])
-            .then(([decks, notes, sources]) => setData({ decks, notes: notes.reverse(), sources }))
+            .then(([decks, topics, notes, sources]) => setData({ decks, topics, notes: notes.reverse(), sources }))
             .catch(err => { console.error('Memotive export load error:', err); setData('error'); });
     }, [userId, supabase]);
 
@@ -44,15 +45,23 @@ export default function MemotivePrintPage() {
         return <div className="mm-print"><p>Couldn’t load your cards. Please close this tab and try again.</p></div>;
     }
 
-    const { decks, notes, sources } = data;
+    const { decks, topics, notes, sources } = data;
     const from = (n: NoteRow) => {
         const src = sources.get(n.id);
         return src && <div className="source">From a question · {src.topic ? `${src.subject} › ${src.topic}` : src.subject}</div>;
     };
 
+    // Per subject: cards without a topic first, then each topic.
     const byDeck = decks
-        .map(d => ({ deck: d, notes: notes.filter(n => n.deck_id === d.id) }))
-        .filter(g => g.notes.length > 0);
+        .map(d => ({
+            deck: d,
+            groups: [
+                { id: 'none', topic: null as string | null, notes: notes.filter(n => n.deck_id === d.id && !n.topic_id) },
+                ...topics.filter(t => t.deck_id === d.id)
+                    .map(t => ({ id: t.id, topic: t.name as string | null, notes: notes.filter(n => n.topic_id === t.id) })),
+            ].filter(g => g.notes.length > 0),
+        }))
+        .filter(g => g.groups.length > 0);
 
     return (
         <div className="mm-print">
@@ -69,30 +78,35 @@ export default function MemotivePrintPage() {
 
             {byDeck.length === 0 && <p>You don’t have any cards yet.</p>}
 
-            {byDeck.map(({ deck, notes: deckNotes }) => (
+            {byDeck.map(({ deck, groups }) => (
                 <section key={deck.id} className="mm-print-deck">
                     <h2>{deck.name}</h2>
-                    <table>
-                        <tbody>
-                            {deckNotes.map((n, i) => (
-                                <tr key={n.id}>
-                                    <td className="num">{i + 1}</td>
-                                    {n.note_type === 'cloze' ? (
-                                        <td colSpan={2} className="mm-content">
-                                            <ClozeText text={n.front} active="all" reveal />
-                                            {n.back.trim() && <div className="extra"><RichTextPreview text={n.back} /></div>}
-                                            {from(n)}
-                                        </td>
-                                    ) : (
-                                        <>
-                                            <td className="mm-content"><RichTextPreview text={n.front} /></td>
-                                            <td className="mm-content"><RichTextPreview text={n.back} />{from(n)}</td>
-                                        </>
-                                    )}
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                    {groups.map(({ id, topic, notes: deckNotes }) => (
+                        <div key={id}>
+                            {topic && <h3>{topic}</h3>}
+                            <table>
+                                <tbody>
+                                    {deckNotes.map((n, i) => (
+                                        <tr key={n.id}>
+                                            <td className="num">{i + 1}</td>
+                                            {n.note_type === 'cloze' ? (
+                                                <td colSpan={2} className="mm-content">
+                                                    <ClozeText text={n.front} active="all" reveal />
+                                                    {n.back.trim() && <div className="extra"><RichTextPreview text={n.back} /></div>}
+                                                    {from(n)}
+                                                </td>
+                                            ) : (
+                                                <>
+                                                    <td className="mm-content"><RichTextPreview text={n.front} /></td>
+                                                    <td className="mm-content"><RichTextPreview text={n.back} />{from(n)}</td>
+                                                </>
+                                            )}
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    ))}
                 </section>
             ))}
         </div>

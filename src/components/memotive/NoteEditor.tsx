@@ -7,29 +7,34 @@ import { useSupabase } from '@/contexts/SupabaseContext';
 import { useMemotive } from '@/contexts/MemotiveContext';
 import { useToast } from '@/components/Toast';
 import { RichTextToolbar } from '@/components/RichTextEditor';
-import { saveNote, createDeck, NoteRow, MemotiveAccessError } from '@/lib/memotive/api';
+import { saveNote, createDeck, createTopic, NoteRow, MemotiveAccessError } from '@/lib/memotive/api';
 import { NOTE_TYPES, NoteType, validateNote, cardOrds, nextClozeNumber } from '@/lib/memotive/content';
 import CardFace from './CardFace';
 import UpgradePrompt from './UpgradePrompt';
 
 const NEW_DECK = '__new__';
+const NEW_TOPIC = '__new__';
 
 interface NoteEditorProps {
     note?: NoteRow;
     defaultDeckId?: string;
+    defaultTopicId?: string;
     onDone: () => void;
 }
 
-export default function NoteEditor({ note, defaultDeckId, onDone }: NoteEditorProps) {
+export default function NoteEditor({ note, defaultDeckId, defaultTopicId, onDone }: NoteEditorProps) {
     const { user } = useAuth();
     const supabase = useSupabase();
-    const { decks, canAdd, refresh } = useMemotive();
+    const { decks, topics, canAdd, refresh } = useMemotive();
     const { addToast } = useToast();
     const isEdit = !!note;
 
     const [noteType, setNoteType] = useState<NoteType>(note?.note_type ?? 'basic');
     const [deckId, setDeckId] = useState(note?.deck_id ?? defaultDeckId ?? decks[0]?.id ?? NEW_DECK);
     const [newDeckName, setNewDeckName] = useState('');
+    /** A topic id, '' for none, or NEW_TOPIC (typed in newTopicName). */
+    const [topicId, setTopicId] = useState(note ? note.topic_id ?? '' : defaultTopicId ?? '');
+    const [newTopicName, setNewTopicName] = useState('');
     const [front, setFront] = useState(note?.front ?? '');
     const [back, setBack] = useState(note?.back ?? '');
     const [error, setError] = useState<string | null>(null);
@@ -69,6 +74,7 @@ export default function NoteEditor({ note, defaultDeckId, onDone }: NoteEditorPr
         const problem = validateNote(noteType, front, back);
         if (problem) { setError(problem); return; }
         if (deckId === NEW_DECK && !newDeckName.trim()) { setError('Name the subject for this card.'); return; }
+        if (topicId === NEW_TOPIC && !newTopicName.trim()) { setError('Name the new topic, or choose “No topic”.'); return; }
         setError(null);
         setSaving(true);
         try {
@@ -81,7 +87,15 @@ export default function NoteEditor({ note, defaultDeckId, onDone }: NoteEditorPr
                 setDeckId(targetDeck);
                 setNewDeckName('');
             }
-            await saveNote(supabase, user.id, { id: note?.id, deck_id: targetDeck, note_type: noteType, front, back });
+            let targetTopic: string | null = topicId || null;
+            if (topicId === NEW_TOPIC) {
+                // Same as the subject: switch to it so a retry doesn't make it twice.
+                targetTopic = (await createTopic(supabase, user.id, targetDeck, newTopicName)).id;
+                await refresh();
+                setTopicId(targetTopic);
+                setNewTopicName('');
+            }
+            await saveNote(supabase, user.id, { id: note?.id, deck_id: targetDeck, topic_id: targetTopic, note_type: noteType, front, back });
             await refresh();
             addToast(isEdit ? 'Card updated' : 'Card added', 'success');
             if (addAnother) {
@@ -98,7 +112,7 @@ export default function NoteEditor({ note, defaultDeckId, onDone }: NoteEditorPr
         } finally {
             setSaving(false);
         }
-    }, [user, saving, noteType, front, back, deckId, newDeckName, supabase, note?.id, refresh, addToast, isEdit, onDone]);
+    }, [user, saving, noteType, front, back, deckId, newDeckName, topicId, newTopicName, supabase, note?.id, refresh, addToast, isEdit, onDone]);
 
     // Ctrl/Cmd+Enter saves, like Anki.
     const onKeyDown = (e: React.KeyboardEvent) => {
@@ -127,7 +141,7 @@ export default function NoteEditor({ note, defaultDeckId, onDone }: NoteEditorPr
 
             <div className="mm-field">
                 <label htmlFor="mm-deck">Subject</label>
-                <select id="mm-deck" className="select" value={deckId} onChange={e => setDeckId(e.target.value)}>
+                <select id="mm-deck" className="select" value={deckId} onChange={e => { setDeckId(e.target.value); setTopicId(''); }}>
                     {decks.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                     <option value={NEW_DECK}>+ New subject…</option>
                 </select>
@@ -146,6 +160,26 @@ export default function NoteEditor({ note, defaultDeckId, onDone }: NoteEditorPr
                             {courseNames.map(n => <option key={n} value={n} />)}
                         </datalist>
                     </>
+                )}
+            </div>
+
+            <div className="mm-field">
+                <label htmlFor="mm-topic">Topic</label>
+                <select id="mm-topic" className="select" value={topicId} onChange={e => setTopicId(e.target.value)}>
+                    <option value="">No topic</option>
+                    {topics.filter(t => t.deck_id === deckId).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    <option value={NEW_TOPIC}>+ New topic…</option>
+                </select>
+                {topicId === NEW_TOPIC && (
+                    <input
+                        className="input"
+                        style={{ marginTop: 'var(--space-2)' }}
+                        aria-label="New topic name"
+                        placeholder="e.g. Cell biology, Acids and bases"
+                        value={newTopicName}
+                        onChange={e => setNewTopicName(e.target.value)}
+                        maxLength={80}
+                    />
                 )}
             </div>
 

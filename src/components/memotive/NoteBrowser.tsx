@@ -11,18 +11,23 @@ import { NOTE_TYPES, toPlainText } from '@/lib/memotive/content';
 
 interface NoteBrowserProps {
     initialDeckId?: string;
+    initialTopicId?: string;
     onEdit: (note: NoteRow) => void;
     onBack: () => void;
 }
 
-export default function NoteBrowser({ initialDeckId, onEdit, onBack }: NoteBrowserProps) {
+/** Topic filter value for cards without a topic. */
+const NO_TOPIC = '__none__';
+
+export default function NoteBrowser({ initialDeckId, initialTopicId, onEdit, onBack }: NoteBrowserProps) {
     const userId = useAuth().user?.id;
     const supabase = useSupabase();
-    const { decks, refresh } = useMemotive();
+    const { decks, topics, refresh } = useMemotive();
     const { addToast } = useToast();
     const [notes, setNotes] = useState<NoteRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [deckId, setDeckId] = useState(initialDeckId ?? '');
+    const [topicId, setTopicId] = useState(initialTopicId ?? '');
     const [query, setQuery] = useState('');
 
     useEffect(() => {
@@ -37,15 +42,18 @@ export default function NoteBrowser({ initialDeckId, onEdit, onBack }: NoteBrows
     }, [supabase, userId, addToast]);
 
     const deckName = useMemo(() => new Map(decks.map(d => [d.id, d.name])), [decks]);
+    const topicName = useMemo(() => new Map(topics.map(t => [t.id, t.name])), [topics]);
+    const deckTopics = useMemo(() => topics.filter(t => t.deck_id === deckId), [topics, deckId]);
     const typeLabel = useMemo(() => new Map(NOTE_TYPES.map(t => [t.value, t.label])), []);
 
     const shown = useMemo(() => {
         const q = query.trim().toLowerCase();
         return notes.filter(n =>
             (!deckId || n.deck_id === deckId) &&
+            (!topicId || (topicId === NO_TOPIC ? !n.topic_id : n.topic_id === topicId)) &&
             (!q || toPlainText(`${n.front} ${n.back}`).toLowerCase().includes(q)),
         );
-    }, [notes, deckId, query]);
+    }, [notes, deckId, topicId, query]);
 
     const remove = async (note: NoteRow) => {
         if (!confirm('Delete this card? Its review history will be lost.')) return;
@@ -69,10 +77,17 @@ export default function NoteBrowser({ initialDeckId, onEdit, onBack }: NoteBrows
                     <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-tertiary)' }} />
                     <input className="input" style={{ paddingLeft: 30 }} placeholder="Search cards" value={query} onChange={e => setQuery(e.target.value)} />
                 </div>
-                <select className="select" value={deckId} onChange={e => setDeckId(e.target.value)}>
+                <select className="select" aria-label="Subject" value={deckId} onChange={e => { setDeckId(e.target.value); setTopicId(''); }}>
                     <option value="">All subjects</option>
                     {decks.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
+                {deckId && deckTopics.length > 0 && (
+                    <select className="select" aria-label="Topic" value={topicId} onChange={e => setTopicId(e.target.value)}>
+                        <option value="">All topics</option>
+                        {deckTopics.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                        <option value={NO_TOPIC}>No topic</option>
+                    </select>
+                )}
             </div>
 
             {loading ? (
@@ -86,7 +101,7 @@ export default function NoteBrowser({ initialDeckId, onEdit, onBack }: NoteBrows
                             <div className="mm-note-text">
                                 <div>{toPlainText(n.front) || '—'}</div>
                                 <div className="mm-note-meta">
-                                    {deckName.get(n.deck_id)} · {typeLabel.get(n.note_type)}
+                                    {deckName.get(n.deck_id)}{n.topic_id && topicName.has(n.topic_id) ? ` › ${topicName.get(n.topic_id)}` : ''} · {typeLabel.get(n.note_type)}
                                 </div>
                             </div>
                             <button className="mm-icon-btn" onClick={() => onEdit(n)} aria-label="Edit card" title="Edit">
