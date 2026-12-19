@@ -25,6 +25,8 @@ import UsersTab from '@/components/admin/UsersTab';
 import NotiveAdmin from '@/components/admin/NotiveAdmin';
 import QuestionCardFields, { type QuestionCardFieldsHandle } from '@/components/admin/QuestionCardFields';
 import PreparedCardsModal from '@/components/admin/PreparedCardsModal';
+import QuestionNoteField, { type QuestionNoteFieldHandle } from '@/components/admin/QuestionNoteField';
+import { adminImportQuestionNotes, NOTE_MAX } from '@/lib/notive/questionNotes';
 import { adminImportQuestionCards, CARD_MAX } from '@/lib/preparedCards';
 import { useDragReorder, moveItem, type DropSpot } from '@/components/admin/useDragReorder';
 import {
@@ -60,6 +62,7 @@ interface ParsedItem {
     correct: number;
     explanation: string;
     card?: { front: string; back: string }; // its prepared flashcard, from flashcard_front and flashcard_back
+    note?: string; // its Notive note, from notive_note
 }
 
 
@@ -257,6 +260,16 @@ function readCard(from: unknown, where: string, errors: string[]): { front: stri
     return { front, back };
 }
 
+// Optional "notive_note": the explanation students add to Notive, up to
+// NOTE_MAX characters. Returns undefined when not given.
+function readNote(from: unknown, where: string, errors: string[]): string | null | undefined {
+    const v = (from && typeof from === 'object' ? from : {}) as { notive_note?: unknown };
+    const note = v.notive_note === undefined || v.notive_note === null ? '' : toRichText(String(v.notive_note).trim());
+    if (!note) return undefined;
+    if (note.length > NOTE_MAX) { errors.push(`${where}: "notive_note" is ${note.length} characters; the most is ${NOTE_MAX}`); return null; }
+    return note;
+}
+
 // Parse an uploaded JSON file into validated question items. Accepts an array
 // of quizzes ([{ quiz_title, subject?, topic?, questions: [...] }]) or a single
 // quiz object. A question's own subject + topic replace its quiz's.
@@ -299,9 +312,11 @@ function parseQuestionJson(text: string): { items: ParsedItem[]; errors: string[
             if (ownDifficulty === null) return;
             const card = readCard(q, label, errors);
             if (card === null) return;
+            const note = readNote(q, label, errors);
+            if (note === null) return;
             items.push({
                 topic, tag: ownTag ?? quizTag, difficulty: ownDifficulty ?? quizDifficulty,
-                stem, options, correct, explanation: toRichText(String(q?.explanation ?? '')), card,
+                stem, options, correct, explanation: toRichText(String(q?.explanation ?? '')), card, note,
             });
         });
     });
@@ -339,6 +354,7 @@ export default function AdminPage() {
     const [questions, setQuestions] = useState<QuestionRow[]>([]);
     const [editingQuestion, setEditingQuestion] = useState<Partial<QuestionRow> | null>(null);
     const cardFieldsRef = useRef<QuestionCardFieldsHandle>(null);
+    const noteFieldRef = useRef<QuestionNoteFieldHandle>(null);
     const [cardsOpen, setCardsOpen] = useState(false);
     const [savingQuestion, setSavingQuestion] = useState(false);
     const [questionFilter, setQuestionFilter] = useState('');
@@ -607,10 +623,20 @@ export default function AdminPage() {
     // Drag to reorder courses, study blocks, subjects and topics.
     const drag = useDragReorder();
 
+    // Auth resolved and there's no session at all (signed out, or an
+    // expired/invalid session, not "logged in but not an admin"): send them
+    // to login instead of stranding them on a denial screen. In an effect:
+    // navigating while rendering upsets React.
+    const signedOut = !authLoading && !user;
+    useEffect(() => {
+        if (signedOut) router.replace('/login');
+    }, [signedOut, router]);
+
     // Auth is still resolving (initial session/profile fetch) — don't judge
     // admin status yet, or we'll flash "Access Denied" on every load/expired
-    // session before we actually know who the user is.
-    if (authLoading) {
+    // session before we actually know who the user is. Also shown while a
+    // signed-out visitor is sent to login.
+    if (authLoading || !user) {
         return (
             <AppLayout>
                 <div className="page-wrapper" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
@@ -618,14 +644,6 @@ export default function AdminPage() {
                 </div>
             </AppLayout>
         );
-    }
-
-    // Auth resolved and there's no session at all — this is a genuinely
-    // expired/invalid session, not "logged in but not an admin". Send them
-    // to login instead of stranding them on a denial screen.
-    if (!user) {
-        router.replace('/login');
-        return null;
     }
 
     if (!profile?.admin_role) {
@@ -860,9 +878,10 @@ export default function AdminPage() {
             // Its flashcard needs the question saved first. If the card fails,
             // the editor stays open so the card text isn't lost.
             const cardError = await cardFieldsRef.current?.save(editingQuestion.id) ?? null;
+            const noteError = await noteFieldRef.current?.save(editingQuestion.id) ?? null;
             setQuestions(await getAllQuestions(supabase));
-            if (cardError) {
-                addToast(`Question saved, but not its flashcard: ${cardError}`, 'error');
+            if (cardError || noteError) {
+                addToast(`Question saved, but not its ${[cardError && `flashcard: ${cardError}`, noteError && `Notive note: ${noteError}`].filter(Boolean).join('; ')}`, 'error');
                 setSavingQuestion(false);
                 return;
             }
@@ -954,6 +973,7 @@ export default function AdminPage() {
         });
         let cardsNote = '';
         let cardsError = '';
+        let notesError = '';
         if (cardRows.length > 0) {
             try {
                 const res = await adminImportQuestionCards(supabase, cardRows);
@@ -962,9 +982,26 @@ export default function AdminPage() {
                 cardsError = err instanceof Error ? err.message : 'unknown error';
             }
         }
+        // And their Notive notes.
+        const noteRows = rows.flatMap((r, i) => {
+            const note = importItems[i].note;
+            return note ? [{ question_id: r.id, body: note }] : [];
+        });
+        if (noteRows.length > 0) {
+            try {
+                const res = await adminImportQuestionNotes(supabase, noteRows);
+                cardsNote += ` ${plural(res.notes)} got a Notive note.`;
+            } catch (err) {
+                notesError = err instanceof Error ? err.message : 'unknown error';
+            }
+        }
         setImporting(false);
-        if (cardsError) {
-            addToast(`Imported ${plural(imported)}, but ${cardRows.length === 1 ? 'the flashcard wasn’t' : `the ${cardRows.length} flashcards weren’t`} saved (${cardsError}).`
+        if (cardsError || notesError) {
+            const lost = [
+                cardsError && `${cardRows.length === 1 ? 'the flashcard wasn’t' : `the ${cardRows.length} flashcards weren’t`} saved (${cardsError})`,
+                notesError && `${noteRows.length === 1 ? 'the Notive note wasn’t' : `the ${noteRows.length} Notive notes weren’t`} saved (${notesError})`,
+            ].filter(Boolean).join(' and ');
+            addToast(`Imported ${plural(imported)}, but ${lost}.`
                 + ' Add them in the Flashcards window or the question editor. Don’t import the file again: the questions would be added twice.' + added, 'error', 15000);
         } else {
             addToast(`Imported ${plural(imported)}.${cardsNote}${added}`, 'success');
@@ -2522,6 +2559,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                 />
                             </div>
                             <QuestionCardFields ref={cardFieldsRef} questionId={editingQuestion.id || ''} explanation={editingQuestion.explanation || ''} />
+                            <QuestionNoteField ref={noteFieldRef} questionId={editingQuestion.id || ''} explanation={editingQuestion.explanation || ''} />
                         </div>
                         <button className="btn btn-primary" style={{ width: '100%', marginTop: 'var(--space-5)' }} onClick={handleSaveQuestion} disabled={savingQuestion || !editingQuestion.id || !editingQuestion.stem}>
                             {savingQuestion ? <><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Saving...</> : <><Save size={16} /> Save Question</>}
@@ -3276,6 +3314,7 @@ The copies are separate: editing or deleting them doesn’t change “${from.top
                                             <p style={{ margin: 'var(--space-2) 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)' }}>
                                                 Flashcards: {importItems.filter(it => it.card).length} of {plural(importItems.length)} {importItems.length === 1 ? 'has' : 'have'} one
                                                 (<code>flashcard_front</code> and <code>flashcard_back</code>).
+                                                {' '}Notive notes: {importItems.filter(it => it.note).length} (<code>notive_note</code>).
                                             </p>
                                         </>
                                     );

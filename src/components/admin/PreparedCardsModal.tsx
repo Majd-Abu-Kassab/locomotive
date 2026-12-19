@@ -8,6 +8,7 @@ import type { QuestionRow, QuestionSubjectRow, QuestionTopicRow } from '@/lib/ap
 import {
     adminGetQuestionCards, adminImportQuestionCards, parseCardFile, summaryToLearn, toCsv, ParsedCardFile, QuestionCard,
 } from '@/lib/preparedCards';
+import { adminGetQuestionNotes, adminImportQuestionNotes } from '@/lib/notive/questionNotes';
 import './prepared-cards.css';
 
 const NO_TOPIC = 'No topic yet';
@@ -28,14 +29,21 @@ export default function PreparedCardsModal({ questions, courses, subjects, topic
     const { addToast } = useToast();
     const [cards, setCards] = useState<QuestionCard[] | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
+    /** Questions with a Notive explanation; null until loaded, or if notive-question-notes.sql hasn't run. */
+    const [notes, setNotes] = useState<Map<string, string> | null>(null);
     const [course, setCourse] = useState(() => courses.find(c => questions.some(q => q.subject === c.name))?.name ?? '');
     const [file, setFile] = useState<{ name: string; parsed: ParsedCardFile } | null>(null);
     const [importing, setImporting] = useState(false);
     const fileRef = useRef<HTMLInputElement>(null);
 
-    const load = () => adminGetQuestionCards(supabase)
-        .then(c => { setCards(c); setLoadError(null); })
-        .catch(err => setLoadError(err instanceof Error ? err.message : 'Couldn’t load the flashcards.'));
+    const load = () => Promise.all([
+        adminGetQuestionCards(supabase)
+            .then(c => { setCards(c); setLoadError(null); })
+            .catch(err => setLoadError(err instanceof Error ? err.message : 'Couldn’t load the flashcards.')),
+        adminGetQuestionNotes(supabase)
+            .then(n => setNotes(new Map(n.map(x => [x.question_id, x.body]))))
+            .catch(err => { console.error('Notive notes:', err); setNotes(null); }),
+    ]);
     useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     const byQuestion = useMemo(() => new Map((cards ?? []).map(c => [c.question_id, c])), [cards]);
@@ -68,12 +76,13 @@ export default function PreparedCardsModal({ questions, courses, subjects, topic
     const total = rows.length;
     const done = rows.filter(r => byQuestion.has(r.q.id)).length;
     const pct = (d: number, t: number) => t ? Math.round((d / t) * 100) : 0;
+    const withNote = notes ? rows.filter(r => notes.has(r.q.id)).length : 0;
 
     const downloadSheet = () => {
-        const sheet = [['question_id', 'course', 'subject', 'topic', 'front', 'back']];
+        const sheet = [['question_id', 'course', 'subject', 'topic', 'front', 'back', 'notive_note']];
         for (const r of rows) {
             const c = byQuestion.get(r.q.id);
-            sheet.push([r.q.id, r.q.subject, r.subject, r.topic, c?.front ?? '', c?.back ?? summaryToLearn(r.q.explanation)]);
+            sheet.push([r.q.id, r.q.subject, r.subject, r.topic, c?.front ?? '', c?.back ?? summaryToLearn(r.q.explanation), notes?.get(r.q.id) ?? '']);
         }
         const url = URL.createObjectURL(new Blob([toCsv(sheet)], { type: 'text/csv;charset=utf-8' }));
         const a = document.createElement('a');
@@ -90,17 +99,23 @@ export default function PreparedCardsModal({ questions, courses, subjects, topic
         try {
             setFile({ name: f.name, parsed: parseCardFile(await f.text(), f.name) });
         } catch {
-            setFile({ name: f.name, parsed: { rows: [], notWritten: 0, problems: ['Couldn’t read the file.'] } });
+            setFile({ name: f.name, parsed: { rows: [], notes: [], notWritten: 0, problems: ['Couldn’t read the file.'] } });
         }
     };
 
     const runImport = async () => {
-        if (!file?.parsed.rows.length) return;
+        if (!file || (!file.parsed.rows.length && !file.parsed.notes.length)) return;
         setImporting(true);
         try {
-            const res = await adminImportQuestionCards(supabase, file.parsed.rows);
-            const unknown = res.unknown.length ? ` ${res.unknown.length} question ID${res.unknown.length === 1 ? ' wasn’t' : 's weren’t'} found: ${res.unknown.slice(0, 5).join(', ')}${res.unknown.length > 5 ? '…' : ''}.` : '';
-            addToast(`Imported: ${res.cards} question${res.cards === 1 ? '' : 's'} now have a flashcard.${unknown}`, res.unknown.length ? 'warning' : 'success');
+            const res = file.parsed.rows.length ? await adminImportQuestionCards(supabase, file.parsed.rows) : { cards: 0, unknown: [] };
+            const noteRes = file.parsed.notes.length ? await adminImportQuestionNotes(supabase, file.parsed.notes) : { notes: 0, unknown: [] };
+            const missing = [...new Set([...res.unknown, ...noteRes.unknown])];
+            const unknown = missing.length ? ` ${missing.length} question ID${missing.length === 1 ? ' wasn’t' : 's weren’t'} found: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}.` : '';
+            const parts = [
+                file.parsed.rows.length ? `${res.cards} question${res.cards === 1 ? '' : 's'} now have a flashcard` : '',
+                file.parsed.notes.length ? `${noteRes.notes} ${file.parsed.rows.length ? '' : noteRes.notes === 1 ? 'question now has ' : 'questions now have '}a Notive note` : '',
+            ].filter(Boolean).join(', ');
+            addToast(`Imported: ${parts}.${unknown}`, missing.length ? 'warning' : 'success');
             setFile(null);
             await load();
         } catch (err) {
@@ -140,6 +155,13 @@ export default function PreparedCardsModal({ questions, courses, subjects, topic
                             <span className="pcm-big">{pct(done, total)}%</span>
                             <span className="text-secondary">{done} of {total} question{total === 1 ? '' : 's'} have a flashcard</span>
                         </div>
+                        {notes ? (
+                            <p className="qcf-hint" style={{ marginTop: 0 }}>
+                                {withNote} of {total} {total === 1 ? 'has' : 'have'} a Notive note ({pct(withNote, total)}%), the explanation students add to Notive.
+                            </p>
+                        ) : (
+                            <p className="qcf-hint" style={{ marginTop: 0 }}>Notive notes aren’t set up yet: run <code>supabase/notive-question-notes.sql</code>.</p>
+                        )}
                         {total > 0 && (
                             <table className="pcm-table">
                                 <thead>
@@ -172,7 +194,11 @@ export default function PreparedCardsModal({ questions, courses, subjects, topic
                                     Write each card’s <strong>front</strong> and <strong>back</strong>, up to 300 characters each. For questions without a card,
                                     the back starts as the explanation’s Summary to learn: shorten it and have the subject lead check it.
                                 </li>
-                                <li>Upload it. Rows with no front are skipped. Rows with the same front and back share one card.</li>
+                                <li>
+                                    Optionally, write a <strong>notive_note</strong>: up to 300 characters explaining that part of the topic, for students who
+                                    don’t know it. Students add it to their Notive page for the topic. An empty notive_note leaves the question’s note as it is.
+                                </li>
+                                <li>Upload it. Rows with no front get no card. Rows with the same front and back share one card; the same notive_note is shared too.</li>
                             </ol>
                             <div className="pcm-row">
                                 <button className="btn btn-secondary btn-sm" onClick={downloadSheet} disabled={!total}><Download size={14} /> Download the sheet (CSV)</button>
@@ -181,8 +207,9 @@ export default function PreparedCardsModal({ questions, courses, subjects, topic
                             </div>
                             {file && (
                                 <div className="pcm-preview">
-                                    <strong>{file.name}</strong>: {file.parsed.rows.length} card{file.parsed.rows.length === 1 ? '' : 's'} ready
-                                    {file.parsed.notWritten > 0 && <>, {file.parsed.notWritten} row{file.parsed.notWritten === 1 ? '' : 's'} with no front (skipped)</>}
+                                    <strong>{file.name}</strong>: {file.parsed.rows.length} card{file.parsed.rows.length === 1 ? '' : 's'}
+                                    {file.parsed.notes.length > 0 && <> and {file.parsed.notes.length} Notive note{file.parsed.notes.length === 1 ? '' : 's'}</>} ready
+                                    {file.parsed.notWritten > 0 && <>, {file.parsed.notWritten} row{file.parsed.notWritten === 1 ? '' : 's'} with no front (no card)</>}
                                     {file.parsed.problems.length > 0 && <>, {file.parsed.problems.length} that can’t be imported:</>}
                                     {file.parsed.problems.length > 0 && (
                                         <ul>
@@ -191,9 +218,10 @@ export default function PreparedCardsModal({ questions, courses, subjects, topic
                                         </ul>
                                     )}
                                     <div className="pcm-row" style={{ marginTop: 'var(--space-3)' }}>
-                                        <button className="btn btn-primary btn-sm" onClick={runImport} disabled={importing || !file.parsed.rows.length}>
+                                        <button className="btn btn-primary btn-sm" onClick={runImport} disabled={importing || (!file.parsed.rows.length && !file.parsed.notes.length)}>
                                             {importing ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Upload size={14} />}
                                             {' '}Import {file.parsed.rows.length} card{file.parsed.rows.length === 1 ? '' : 's'}
+                                            {file.parsed.notes.length > 0 && <> and {file.parsed.notes.length} note{file.parsed.notes.length === 1 ? '' : 's'}</>}
                                         </button>
                                         <button className="btn btn-ghost btn-sm" onClick={() => setFile(null)} disabled={importing}>Cancel</button>
                                     </div>

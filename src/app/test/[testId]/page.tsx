@@ -13,6 +13,7 @@ import { submitTest, getTestReview, markTopicComplete, startCustomTest, difficul
 import { RichTextPreview } from '@/components/RichTextEditor';
 import { useToast } from '@/components/Toast';
 import QuestionFlashcard from '@/components/memotive/QuestionFlashcard';
+import QuestionNotive from '@/components/notive/QuestionNotive';
 import OptionList from './OptionList';
 import './test-sim.css';
 
@@ -866,7 +867,10 @@ export default function TestSimulationPage() {
                                             </div>
                                         </div>
                                     )}
-                                    <QuestionFlashcard key={q.id} questionId={q.id} />
+                                    <div className="qf-row">
+                                        <QuestionFlashcard key={q.id} questionId={q.id} />
+                                        <QuestionNotive key={`n-${q.id}`} questionId={q.id} />
+                                    </div>
                                 </>
                             ) : (
                                 <div className="test-question-actions">

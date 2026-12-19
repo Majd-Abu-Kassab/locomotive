@@ -18,7 +18,8 @@
         "correct": 2,
         "explanation": "The square root of a negative number is not real; it is imaginary.\n$\\sqrt{-9} = 3i$, so option C is not a real number.\nAll the other options are rational or irrational numbers, which are real.",
         "flashcard_front": "Is the square root of a negative number a real number?",
-        "flashcard_back": "No, it is imaginary: $\\sqrt{-9} = 3i$. Every rational and irrational number is real."
+        "flashcard_back": "No, it is imaginary: $\\sqrt{-9} = 3i$. Every rational and irrational number is real.",
+        "notive_note": "**Real numbers** are all the rational numbers (fractions, terminating or repeating decimals) and irrational numbers (such as $\\sqrt{2}$, $\\pi$, $e$). The square root of a negative number is not real: it is imaginary, e.g. $\\sqrt{-9} = 3i$."
       },
       {
         "title": "Rationalising the denominator",

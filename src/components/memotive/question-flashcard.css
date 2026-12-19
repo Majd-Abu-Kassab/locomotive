@@ -7,6 +7,50 @@
     min-height: 44px;
 }
 
+/* "Add to Memotive" and "Add to Notive" side by side; an open card or a
+   message takes the whole row. */
+.qf-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+}
+
+.qf-row > .qf {
+    margin-top: 0;
+}
+
+.qf-row > .qf-wide,
+.qf-row > .qf:has(.qf-card),
+.qf-row > .qf:has(.qf-error) {
+    flex-basis: 100%;
+}
+
+/* Add to Notive once the free notes are used: still clickable, says why. */
+.qf-locked {
+    color: var(--text-secondary);
+}
+
+.qf-count {
+    margin-left: var(--space-1);
+    padding: 1px var(--space-2);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+}
+
+.qf-hint a {
+    color: var(--text-accent);
+    font-weight: 600;
+}
+
+.qf-small {
+    margin-top: var(--space-2);
+    color: var(--text-tertiary);
+}
+
 .qf-card {
     padding: var(--space-4);
     border: 1px solid var(--border-primary);
@@ -153,6 +197,10 @@
     .qf-button {
         width: 100%;
         justify-content: center;
+    }
+
+    .qf-row > .qf {
+        flex-basis: 100%;
     }
 
     .qf-actions .btn {

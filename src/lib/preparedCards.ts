@@ -6,6 +6,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 // supabase/question-flashcards.sql.
 
 export const CARD_MAX = 300;
+/** A Notive note's most characters (supabase/notive-question-notes.sql). */
+export const NOTE_MAX = 300;
+
 
 export interface QuestionCard {
     question_id: string;
@@ -20,11 +23,25 @@ export interface CardRow {
     back: string;
 }
 
+/**
+ * Every row of an admin list function, page by page: Supabase returns at
+ * most 1,000 rows a request, so one call would silently drop the rest.
+ */
+export async function rpcAll<T>(supabase: SupabaseClient, fn: string): Promise<T[]> {
+    const PAGE = 1000;
+    const out: T[] = [];
+    for (;;) {
+        const { data, error } = await supabase.rpc(fn).order('question_id').range(out.length, out.length + PAGE - 1);
+        if (error) throw new Error(error.message);
+        const rows = (data || []) as T[];
+        out.push(...rows);
+        if (rows.length < PAGE) return out;
+    }
+}
+
 /** Every question that has a card, with its card. */
 export async function adminGetQuestionCards(supabase: SupabaseClient): Promise<QuestionCard[]> {
-    const { data, error } = await supabase.rpc('admin_question_cards');
-    if (error) throw new Error(error.message);
-    return (data || []) as QuestionCard[];
+    return rpcAll<QuestionCard>(supabase, 'admin_question_cards');
 }
 
 /**
@@ -109,24 +126,32 @@ export function parseCsv(text: string): string[][] {
 export interface ParsedCardFile {
     /** Ready to import. */
     rows: CardRow[];
+    /** Notive explanations (the optional notive_note column), ready to import. */
+    notes: { question_id: string; body: string }[];
     /** Rows with no front yet (an unfilled line of the sheet): skipped. */
     notWritten: number;
     /** Rows that can't be imported, with why. */
     problems: string[];
 }
 
-/** A CSV (question_id, front, back columns; others ignored) or JSON ([{question_id, front, back}]) file. */
+/**
+ * A CSV (question_id, front, back and optional notive_note columns; others
+ * ignored) or JSON ([{question_id, front, back, notive_note?}]) file.
+ */
 export function parseCardFile(text: string, fileName: string): ParsedCardFile {
-    let raw: { question_id: string; front: string; back: string; where: string }[] = [];
+    let raw: { question_id: string; front: string; back: string; note: string; where: string }[] = [];
     const isJson = /\.json$/i.test(fileName) || /^\s*[[{]/.test(text.replace(/^﻿/, ''));
     if (isJson) {
         let data: unknown;
-        try { data = JSON.parse(text.replace(/^﻿/, '')); } catch { return { rows: [], notWritten: 0, problems: ['The file isn’t valid JSON.'] }; }
+        try { data = JSON.parse(text.replace(/^﻿/, '')); } catch { return { rows: [], notes: [], notWritten: 0, problems: ['The file isn’t valid JSON.'] }; }
         const list = Array.isArray(data) ? data : (data as { cards?: unknown })?.cards;
-        if (!Array.isArray(list)) return { rows: [], notWritten: 0, problems: ['The JSON should be a list: [{"question_id": "…", "front": "…", "back": "…"}].'] };
+        if (!Array.isArray(list)) return { rows: [], notes: [], notWritten: 0, problems: ['The JSON should be a list: [{"question_id": "…", "front": "…", "back": "…"}].'] };
         raw = list.map((x, i) => {
             const o = (x ?? {}) as Record<string, unknown>;
-            return { question_id: String(o.question_id ?? o.id ?? ''), front: String(o.front ?? ''), back: String(o.back ?? ''), where: `Item ${i + 1}` };
+            return {
+                question_id: String(o.question_id ?? o.id ?? ''), front: String(o.front ?? ''), back: String(o.back ?? ''),
+                note: String(o.notive_note ?? ''), where: `Item ${i + 1}`,
+            };
         });
     } else {
         const table = parseCsv(text);
@@ -135,21 +160,29 @@ export function parseCardFile(text: string, fileName: string): ParsedCardFile {
         const qi = col('question_id', 'id', 'question');
         const fi = col('front', 'flashcard_front');
         const bi = col('back', 'flashcard_back');
+        const ni = col('notive_note', 'notive');
         if (qi < 0 || fi < 0 || bi < 0) {
-            return { rows: [], notWritten: 0, problems: ['The first row needs the column names question_id, front and back.'] };
+            return { rows: [], notes: [], notWritten: 0, problems: ['The first row needs the column names question_id, front and back.'] };
         }
         raw = table.slice(1).map((r, i) => ({
-            question_id: r[qi] ?? '', front: r[fi] ?? '', back: r[bi] ?? '', where: `Row ${i + 2}`,
+            question_id: r[qi] ?? '', front: r[fi] ?? '', back: r[bi] ?? '', note: ni < 0 ? '' : r[ni] ?? '', where: `Row ${i + 2}`,
         }));
     }
 
     const rows: CardRow[] = [];
+    const notes: { question_id: string; body: string }[] = [];
     const problems: string[] = [];
     let notWritten = 0;
     for (const r of raw) {
         const id = r.question_id.trim();
         const front = r.front.trim();
         const back = r.back.trim();
+        const note = r.note.trim();
+        if (note) {
+            if (!id) problems.push(`${r.where}: no question_id.`);
+            else if (note.length > NOTE_MAX) problems.push(`${r.where} (${id}): the Notive note is ${note.length} characters; the most is ${NOTE_MAX}.`);
+            else notes.push({ question_id: id, body: note });
+        }
         if (!front) { notWritten++; continue; }
         if (!id) problems.push(`${r.where}: no question_id.`);
         else if (!back) problems.push(`${r.where} (${id}): the back is empty.`);
@@ -157,5 +190,5 @@ export function parseCardFile(text: string, fileName: string): ParsedCardFile {
             problems.push(`${r.where} (${id}): ${front.length > CARD_MAX ? 'front' : 'back'} is ${Math.max(front.length, back.length)} characters; the most is ${CARD_MAX}.`);
         } else rows.push({ question_id: id, front, back });
     }
-    return { rows, notWritten, problems };
+    return { rows, notes, notWritten, problems };
 }

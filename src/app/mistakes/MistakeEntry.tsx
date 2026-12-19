@@ -10,6 +10,7 @@ import {
     MISTAKE_REASONS, MistakeEntry as Entry, MistakeItem, MistakeReason, MistakeTab,
 } from '@/lib/api';
 import QuestionFlashcard from '@/components/memotive/QuestionFlashcard';
+import QuestionNotive from '@/components/notive/QuestionNotive';
 import { shortDate } from './dates';
 
 const LETTERS = 'ABCDEFGHIJ';
@@ -160,7 +161,10 @@ export default function MistakeEntry({ questionId, onChange, onMoved }: {
                             <RichTextPreview text={q.explanation} />
                         </div>
                     )}
-                    <QuestionFlashcard questionId={questionId} />
+                    <div className="qf-row">
+                        <QuestionFlashcard questionId={questionId} />
+                        <QuestionNotive questionId={questionId} />
+                    </div>
 
                     {wrong && (
                         <div className="mk-reasons">

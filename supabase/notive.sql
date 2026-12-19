@@ -378,6 +378,7 @@ DECLARE
     problem text;
     body text;
     cnt int;
+    team boolean := coalesce(current_setting('notive.team_note', true), '') = 'on';
 BEGIN
     IF TG_OP = 'UPDATE' THEN
         NEW.id := OLD.id;
@@ -388,11 +389,13 @@ BEGIN
         NEW.origin_video_seconds := OLD.origin_video_seconds;
         NEW.origin_question_id := OLD.origin_question_id;
     ELSE
-        -- Release 1: notes are written in the notebook only.
-        NEW.origin_kind := 'notebook';
+        -- Notes are written in the notebook, except the team's notes from a question.
+        IF NOT (team AND NEW.origin_kind = 'question') THEN
+            NEW.origin_kind := 'notebook';
+            NEW.origin_question_id := NULL;
+        END IF;
         NEW.origin_lesson_id := NULL;
         NEW.origin_video_seconds := NULL;
-        NEW.origin_question_id := NULL;
         NEW.created_at := now();
         NEW.revision := 1;
         NEW.deleted_at := NULL;
@@ -450,9 +453,11 @@ BEGIN
         END IF;
         body := public.notive_doc_text(NEW.content);
         cnt := char_length(NEW.title) + char_length(body);
-        -- A page already over the limit may still get shorter.
+        -- A page already over the limit may still get shorter. The team's
+        -- notes may go past the free limit.
         IF cnt > public.notive_limit(CASE WHEN acc = 'paid' THEN 'paid_chars' ELSE 'free_chars' END)
-           AND (TG_OP = 'INSERT' OR cnt > OLD.char_count) THEN
+           AND (TG_OP = 'INSERT' OR cnt > OLD.char_count)
+           AND NOT (team AND acc = 'free') THEN
             RAISE EXCEPTION 'NOTIVE_TOO_LONG';
         END IF;
         NEW.search_text := body;
